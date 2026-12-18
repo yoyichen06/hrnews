@@ -254,6 +254,7 @@ const FIELDS = {
   recv_district: '收件人鄉鎮區',
   recv_street: '收件人路段門牌（不含縣市區）',
   recv_email: '收件人 Email',
+  addr_type: '地址類型（一般地址 / i郵箱）',
   order_no: '訂單編號',
   content: '內裝物品（預設文字）',
   items: '內裝物品（每單商品明細）',
@@ -267,7 +268,8 @@ const FIELDS = {
   s_addr: '寄件人地址',
 };
 function guess(h) {
-  const t = String(h).replace(/\s/g, '');
+  const t = String(h).replace(/\s/g, '').replace(/^\*+|\*+$/g, '');
+  if (/類型|種類|型態/.test(t) && /地址/.test(t)) return 'addr_type';
   const recv = /收件|收貨|收方/.test(t), send = /寄件|寄方|寄貨/.test(t);
   if (send) {
     if (/姓名|名稱|寄件人$/.test(t)) return 's_name';
@@ -307,6 +309,7 @@ function value(o, key, sp) {
     case 'recv_district': return o.district || '';
     case 'recv_street': return o.ship_type === 'address' ? o.address : fullAddress(o);
     case 'recv_email': return o.email || '';
+    case 'addr_type': return o.ship_type === 'ipostbox' ? 'i郵箱' : '一般地址';
     case 'order_no': return o.order_no;
     case 'content': return sp.content;
     case 'items': return o.items.map(itemLine).join('、');
@@ -333,7 +336,10 @@ function renderPost() {
 ['#p-status', '#p-addr', '#p-ibox'].forEach((id) => $(id).addEventListener('change', () => { $('#p-count').textContent = `共 ${postOrders().length} 筆`; }));
 ['s-name', 's-phone', 's-zip', 's-addr', 's-content', 's-weight'].forEach((k) => $('#' + k).addEventListener('change', (e) => savePrefs({ [k]: e.target.value })));
 
-// 範本：存在 localStorage（base64）＋ 標題列位置 ＋ 欄位對應
+// 範本：存在 localStorage（base64）＋ 使用的工作表 ＋ 標題列位置 ＋ 欄位對應
+// 郵局範本（111年7月版之後）有「託運清單」與「託運清單(整段地址)」兩個分頁；
+// 我們有完整地址，預設用「整段地址」那頁。郵局一個檔案最多 100 筆。
+const POST_MAX_ROWS = 100;
 async function readTemplate() {
   const p = postPrefs();
   if (!p.tplB64) return null;
@@ -349,58 +355,93 @@ function findHeaderRow(X, ws) {
   const range = X.utils.decode_range(ws['!ref'] || 'A1');
   return { idx: range.s.r + best, col: range.s.c, headers: (rows[best] || []).map((c) => String(c).trim()) };
 }
+const isDataSheet = (name) => /託運|清單|郵件資料|寄件/.test(name) && !/說明|範例說明|代碼|注意/.test(name);
+function pickSheet(names) {
+  return names.find((n) => /整段/.test(n)) || names.find(isDataSheet) || names[0];
+}
+function analyzeSheet(X, wb, name) {
+  const { idx, col, headers } = findHeaderRow(X, wb.Sheets[name]);
+  return { tplSheet: name, tplHeaderRow: idx, tplCol: col, tplHeaders: headers, tplMap: headers.map(guess) };
+}
 $('#tpl-file').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
   const X = await xlsx();
   const buf = new Uint8Array(await f.arrayBuffer());
   const wb = X.read(buf, { type: 'array' });
-  const ws = wb.Sheets[wb.SheetNames[0]];
-  const { idx, col, headers } = findHeaderRow(X, ws);
-  const map = headers.map(guess);
   let b64 = ''; for (let i = 0; i < buf.length; i += 0x8000) b64 += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   try {
-    savePrefs({ tplB64: btoa(b64), tplName: f.name, tplHeaderRow: idx, tplCol: col, tplHeaders: headers, tplMap: map });
+    savePrefs({ tplB64: btoa(b64), tplName: f.name, tplSheets: wb.SheetNames, ...analyzeSheet(X, wb, pickSheet(wb.SheetNames)) });
   } catch (_) { toast('範本檔太大，存不進瀏覽器（請改用通用格式）'); return; }
   toast('已讀取範本，請確認欄位對應');
   renderMap();
 });
 $('#tpl-clear').addEventListener('click', () => {
-  savePrefs({ tplB64: null, tplName: null, tplHeaders: null, tplMap: null, tplHeaderRow: null });
+  savePrefs({ tplB64: null, tplName: null, tplSheets: null, tplSheet: null, tplHeaders: null, tplMap: null, tplHeaderRow: null });
   $('#tpl-file').value = ''; renderMap();
 });
 function renderMap() {
   const p = postPrefs();
-  $('#tpl-info').textContent = p.tplName ? `目前範本：${p.tplName}（標題在第 ${p.tplHeaderRow + 1} 列）` : '尚未上傳範本';
+  $('#tpl-info').textContent = p.tplName ? `目前範本：${p.tplName}` : '尚未上傳範本';
   if (!p.tplHeaders) { $('#tpl-map').innerHTML = ''; return; }
-  $('#tpl-map').innerHTML = `<p class="muted small">左邊是郵局範本的欄位，右邊選要放哪個資料（紅字必填欄位請務必對應到）。</p>
+  const sheets = p.tplSheets || [p.tplSheet];
+  $('#tpl-map').innerHTML = `
+    <div class="toolbar">
+      <label class="inline small">填入分頁
+        <select id="tpl-sheet">${sheets.map((n) => `<option ${n === p.tplSheet ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      </label>
+      <span class="muted small">標題在第 ${p.tplHeaderRow + 1} 列；有「整段地址」分頁時建議用它。</span>
+    </div>
+    <p class="muted small">左邊是郵局範本的欄位，右邊選要放哪個資料（紅字必填欄位請務必對應到）。</p>
     <div class="tbl-wrap"><table class="map-tbl"><thead><tr><th>#</th><th>郵局範本欄位</th><th>放入資料</th></tr></thead><tbody>
     ${p.tplHeaders.map((h, i) => h ? `<tr><td>${i + 1}</td><td>${esc(h)}</td><td><select data-i="${i}">${Object.entries(FIELDS).map(([k, l]) =>
       `<option value="${k}" ${p.tplMap[i] === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>` : '').join('')}
     </tbody></table></div>`;
-  $$('#tpl-map select').forEach((sel) => sel.addEventListener('change', () => {
+  $$('#tpl-map select[data-i]').forEach((sel) => sel.addEventListener('change', () => {
     const m = postPrefs().tplMap; m[+sel.dataset.i] = sel.value; savePrefs({ tplMap: m });
   }));
+  $('#tpl-sheet').addEventListener('change', async (e) => {
+    const t = await readTemplate(); const X = await xlsx();
+    savePrefs(analyzeSheet(X, t.wb, e.target.value)); renderMap();
+  });
+}
+
+// 清掉某分頁標題列以下的資料（範本裡的範例列）
+function clearBelowHeader(X, ws, headerRow) {
+  const range = X.utils.decode_range(ws['!ref'] || 'A1');
+  for (let r = headerRow + 1; r <= range.e.r; r++) for (let c = range.s.c; c <= range.e.c; c++) delete ws[X.utils.encode_cell({ r, c })];
+  range.e.r = Math.max(range.s.r, headerRow);
+  ws['!ref'] = X.utils.encode_range(range);
 }
 
 $('#dl-post').addEventListener('click', async () => {
   const list = postOrders();
   if (!list.length) return toast('沒有符合條件的訂單');
-  const t = await readTemplate();
-  if (!t) return toast('請先上傳郵局範本（或改用通用格式）');
+  if (!(await readTemplate())) return toast('請先上傳郵局範本（或改用通用格式）');
   const X = await xlsx();
   const sp = senderPrefs();
-  const ws = t.wb.Sheets[t.wb.SheetNames[0]];
-  const start = t.p.tplHeaderRow + 1;
-  // 清掉範本裡標題列以下原本的範例資料
-  const range = X.utils.decode_range(ws['!ref'] || 'A1');
-  for (let r = start; r <= range.e.r; r++) for (let c = range.s.c; c <= range.e.c; c++) delete ws[X.utils.encode_cell({ r, c })];
-  const rows = list.map((o) => t.p.tplMap.map((k) => value(o, k, sp) ?? ''));
-  const col0 = t.p.tplCol || 0;
-  X.utils.sheet_add_aoa(ws, rows, { origin: { r: start, c: col0 } });
-  ws['!ref'] = X.utils.encode_range({ s: { r: Math.min(range.s.r, start), c: Math.min(range.s.c, col0) }, e: { r: start + rows.length - 1, c: Math.max(range.e.c, col0 + t.p.tplMap.length - 1) } });
-  const ext = /\.xls$/i.test(t.p.tplName) ? 'xls' : 'xlsx';
-  await saveBook(t.wb, `郵局寄件_${today()}.${ext}`, ext === 'xls' ? 'biff8' : 'xlsx');
-  toast(`已匯出 ${rows.length} 筆`);
+  const parts = Math.ceil(list.length / POST_MAX_ROWS);
+  for (let n = 0; n < parts; n++) {
+    const t = await readTemplate();       // 每個檔案都從乾淨的範本開始
+    const sheet = t.p.tplSheet && t.wb.Sheets[t.p.tplSheet] ? t.p.tplSheet : t.wb.SheetNames[0];
+    // 其他「託運清單」類分頁的範例列也清掉，避免郵局把範例當成要寄的件
+    for (const name of t.wb.SheetNames) {
+      if (name === sheet || !isDataSheet(name)) continue;
+      clearBelowHeader(X, t.wb.Sheets[name], findHeaderRow(X, t.wb.Sheets[name]).idx);
+    }
+    const ws = t.wb.Sheets[sheet];
+    const start = t.p.tplHeaderRow + 1;
+    clearBelowHeader(X, ws, t.p.tplHeaderRow);
+    const range = X.utils.decode_range(ws['!ref'] || 'A1');
+    const chunk = list.slice(n * POST_MAX_ROWS, (n + 1) * POST_MAX_ROWS);
+    const rows = chunk.map((o) => t.p.tplMap.map((k) => value(o, k, sp) ?? ''));
+    const col0 = t.p.tplCol || 0;
+    X.utils.sheet_add_aoa(ws, rows, { origin: { r: start, c: col0 } });
+    ws['!ref'] = X.utils.encode_range({ s: { r: Math.min(range.s.r, start), c: Math.min(range.s.c, col0) }, e: { r: start + rows.length - 1, c: Math.max(range.e.c, col0 + t.p.tplMap.length - 1) } });
+    const ext = /\.xls$/i.test(t.p.tplName) ? 'xls' : 'xlsx';
+    await saveBook(t.wb, `郵局寄件_${today()}${parts > 1 ? `_${n + 1}of${parts}` : ''}.${ext}`, ext === 'xls' ? 'biff8' : 'xlsx');
+    if (n < parts - 1) await new Promise((r) => setTimeout(r, 600));   // 讓瀏覽器一個一個存
+  }
+  toast(parts > 1 ? `共 ${list.length} 筆，郵局一檔最多 100 筆，已分成 ${parts} 個檔案` : `已匯出 ${list.length} 筆`);
 });
 $('#dl-generic').addEventListener('click', () => {
   const list = postOrders();
