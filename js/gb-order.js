@@ -314,7 +314,7 @@ function renderCart() {
       ${img ? `<img class="thumb" src="${esc(img)}" alt="" />` : '<span class="thumb ph"></span>'}
       <div class="ci">
         <b>${esc(p.name)}</b>
-        <span class="tags">${c.size ? `<select class="csize" data-i="${i}" aria-label="${esc(p.name)} 尺寸">${p.sizes.map((z) => `<option ${z.name === c.size ? 'selected' : ''}>${esc(z.name)}</option>`).join('')}</select>` : ''}${c.custom ? `<em class="cus">印「${esc(c.custom)}」</em>` : ''}</span>
+        <span class="tags">${c.size ? `<select class="csize" data-i="${i}" aria-label="${esc(p.name)} 尺寸">${p.sizes.map((z) => `<option value="${esc(z.name)}" ${z.name === c.size ? 'selected' : ''}>${esc(z.name)}${z.extra ? ` (+${z.extra})` : ''}</option>`).join('')}</select>` : ''}${c.custom ? `<em class="cus">印「${esc(c.custom)}」</em>` : ''}</span>
         <span class="unit">${money(unitPrice(p, c.size, c.custom))} / 件</span>
       </div>
       <div class="cr">
@@ -447,14 +447,18 @@ function updateBar() {
 $('#bar-btn').addEventListener('click', () => {
   const pend = pendingPicks();
   if (pend.length) {
-    const added = [];
-    for (const { card, p } of pend) { const a = addToCart(card, p, true); if (!a) return; added.push(a); }
-    toast(`已幫你加入：${added.join('、')}`, 3500);
+    for (const { card, p } of pend) {
+      const st = pick[p.id]; const custom = (card.querySelector('.custom')?.value || '').trim();
+      const key = { pid: p.id, size: st.size, custom, qty: st.qty };
+      if (!addToCart(card, p, true)) return;
+      autoAdded.push(key);
+    }
   }
   if (!cart.length) { $('#products').scrollIntoView({ behavior: 'smooth' }); return toast('先挑商品、選好尺寸，按「加入清單」'); }
-  if (!validate()) return;
+  if (!validate()) { if (autoAdded.length) toast(`已幫你把剛選的 ${autoAdded.length} 項加入清單；還有資料要填喔`, 3500); return; }
   openConfirm();
 });
+let autoAdded = [];   // 結帳時自動幫忙加入的（在確認視窗提醒，可一鍵移除）
 
 // =================================================================
 // 驗證
@@ -523,7 +527,12 @@ function shipSummary() {
 }
 function openConfirm() {
   const t = totals();
+  autoAdded = autoAdded.filter((a) => cart.some((c) => c.pid === a.pid && c.size === a.size && c.custom === a.custom));
   $('#sheet-body').innerHTML = `
+    ${autoAdded.length ? `<div class="auto-added"><b>⚠️ 你選了但還沒按「加入清單」的，已經幫你加進來：</b>${autoAdded.map((a, i) => {
+      const p = product(a.pid);
+      return `<div class="row"><span class="grow">${esc(p.name)}${a.size ? ` ${esc(a.size)} 號` : ''}${a.custom ? `・印「${esc(a.custom)}」` : ''} ×${a.qty}</span><button type="button" class="link danger" data-unauto="${i}">不要這個</button></div>`;
+    }).join('')}</div>` : ''}
     <ul class="cart-list review">${cart.map((c) => {
       const p = product(c.pid); const img = productImages(p)[0];
       return `<li>${img ? `<img class="thumb" src="${esc(img)}" alt="" />` : '<span class="thumb ph"></span>'}
@@ -547,6 +556,16 @@ function openConfirm() {
   $('.steps li:nth-child(3)')?.classList.add('on');
   openSheet($('#sheet'));
 }
+$('#sheet-body').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-unauto]'); if (!b) return;
+  const a = autoAdded[+b.dataset.unauto];
+  const c = cart.find((x) => x.pid === a.pid && x.size === a.size && x.custom === a.custom);
+  if (c) { c.qty -= a.qty; if (c.qty <= 0) cart.splice(cart.indexOf(c), 1); }
+  autoAdded.splice(+b.dataset.unauto, 1);
+  renderCart();
+  if (!cart.length) { closeSheet($('#sheet')); toast('清單空了，再挑一下商品吧'); return; }
+  openConfirm();
+});
 $('#confirm-ok').addEventListener('change', (e) => { $('#submit').disabled = !e.target.checked; });
 
 $('#submit').addEventListener('click', async () => {
@@ -565,7 +584,7 @@ $('#submit').addEventListener('click', async () => {
     if (error) throw error;
     saveMe();
     remember(o);
-    cart = []; renderCart();
+    cart = []; autoAdded = []; renderCart();
     closeSheet($('#sheet'));
     showDone(o);
   } catch (e) {

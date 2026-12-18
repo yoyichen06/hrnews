@@ -220,7 +220,7 @@ begin
   end if;
 
   loop
-    no := to_char(now() at time zone 'Asia/Taipei', 'MMDD') || lpad((floor(random() * 10000))::int::text, 4, '0');
+    no := to_char(now() at time zone 'Asia/Taipei', 'MMDD') || lpad((floor(random() * 100000))::int::text, 5, '0');
     exit when not exists (select 1 from gb_orders where order_no = no);
   end loop;
 
@@ -251,24 +251,30 @@ drop function if exists gb_lookup(text, text);
 -- 用「訂單編號＋專屬碼(token)」或「訂單編號＋手機」找訂單。
 -- 用手機找：同一支手機 15 分鐘內猜錯 8 次就暫停，避免有人知道手機號碼後亂猜訂單編號。
 create table if not exists gb_lookup_fails (phone text not null, at timestamptz not null default now());
+alter table gb_lookup_fails add column if not exists ip text not null default '';
 create index if not exists gb_lookup_fails_idx on gb_lookup_fails (phone, at);
 alter table gb_lookup_fails enable row level security;
 
 create or replace function gb_find(p_no text, p_key text) returns gb_orders
 language plpgsql security definer set search_path = public as $$
-declare o gb_orders; k text := trim(coalesce(p_key, '')); d text;
+declare o gb_orders; k text := trim(coalesce(p_key, '')); d text; v_ip text;
 begin
   if k = '' or coalesce(trim(p_no), '') = '' then return null; end if;
   select * into o from gb_orders g where g.order_no = upper(trim(p_no)) and g.token = k;
   if o.id is not null then return o; end if;
   d := regexp_replace(normalize(k, NFKC), '\D', '', 'g');
   if d !~ '^09\d{8}$' then return null; end if;
-  if (select count(*) from gb_lookup_fails f where f.phone = d and f.at > now() - interval '15 minutes') >= 8 then
-    raise exception '查詢錯太多次了，請 15 分鐘後再試，或私訊主揪';
+  -- 來源 IP（Supabase 會帶 x-forwarded-for；拿不到就空白）
+  begin v_ip := split_part(coalesce(current_setting('request.headers', true)::json ->> 'x-forwarded-for', ''), ',', 1);
+  exception when others then v_ip := ''; end;
+  -- 同一個來源猜同一支手機：15 分鐘 8 次；全部來源合計：1 小時 40 次（避免別人故意把買家鎖住）
+  if (select count(*) from gb_lookup_fails f where f.phone = d and f.ip = coalesce(v_ip, '') and f.at > now() - interval '15 minutes') >= 8
+     or (select count(*) from gb_lookup_fails f where f.phone = d and f.at > now() - interval '1 hour') >= 40 then
+    raise exception '查詢錯太多次了，請 15 分鐘後再試，或用下單時的專屬連結查詢';
   end if;
   select * into o from gb_orders g where g.order_no = regexp_replace(upper(normalize(trim(p_no), NFKC)), '\s', '', 'g') and g.phone = d;
   if o.id is null then
-    insert into gb_lookup_fails (phone) values (d);
+    insert into gb_lookup_fails (phone, ip) values (d, coalesce(v_ip, ''));
     delete from gb_lookup_fails where at < now() - interval '1 day';
   end if;
   return o;
@@ -319,6 +325,9 @@ create or replace function gb_cancel_order(p_no text, p_key text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare o gb_orders;
 begin
+  if not exists (select 1 from gb_orders g where g.order_no = upper(trim(p_no)) and g.token = trim(coalesce(p_key, ''))) then
+    raise exception '要取消訂單請用下單時的專屬連結打開，或私訊主揪';
+  end if;
   update gb_orders g set status = '取消',
          admin_note = trim(coalesce(g.admin_note, '') || ' 買家自行取消')
   where g.order_no = upper(trim(p_no)) and g.token = trim(coalesce(p_key, ''))

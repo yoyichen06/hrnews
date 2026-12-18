@@ -414,9 +414,11 @@ textarea { resize: vertical; min-height: 70px; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, .45); transition: .2s; pointer-events: none; z-index: 90; max-width: calc(100vw - 32px); width: max-content;
 }
 body:not(.has-bar) #gb-toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
-#gb-toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#gb-toast.show { opacity: 1; transform: translate(-50%, 0); }
+#gb-toast .undo { pointer-events: auto; }
+
 /* 有彈出視窗時，提示改到上方，才不會蓋住按鈕 */
-body.lock #gb-toast { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
+body.lock #gb-toast, body.admin #gb-toast { bottom: auto !important; top: calc(14px + env(safe-area-inset-top)); height: auto; }
 #gb-toast.err { background: var(--red); color: #fff; }
 #gb-toast .undo { border: 0; background: #141210; color: var(--cream); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 
@@ -454,6 +456,8 @@ body.lock #gb-toast { bottom: auto; top: calc(14px + env(safe-area-inset-top)); 
 .ocard.sel { border-color: var(--cream); }
 .ocard.hl { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset; }
 .ocard.cancel { opacity: .55; }
+.ocard.mini { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border-color: rgba(61, 220, 151, .35); }
+.ocard.mini .link { margin-left: auto; padding: 6px 4px 6px 16px; }
 .ocard > input[type=checkbox] { width: 20px; height: 20px; min-height: 0; accent-color: var(--red); margin-top: 3px; }
 .ocard .o-no { font-family: var(--tech); font-size: 16px; }
 .ocard .o-meta { font-size: 13px; color: var(--muted); word-break: break-all; }
@@ -519,3 +523,6 @@ td select, td input { min-height: 38px; padding: 6px 10px; font-size: 14px; }
 .help li { margin: 4px 0; }
 .adm-sec { margin-top: 22px; }
 .dlg-txt { width: 100%; min-height: 160px; font-size: 14px; }
+.auto-added { background: var(--warn-soft); border: 1px solid rgba(255, 194, 75, .35); border-radius: 12px; padding: 10px 14px; margin: 6px 0 4px; font-size: 14px; }
+.auto-added > b { display: block; color: var(--warn); margin-bottom: 4px; }
+.auto-added .row { align-items: center; }

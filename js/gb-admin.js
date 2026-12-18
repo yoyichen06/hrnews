@@ -137,9 +137,7 @@ function payInfo(o) {
 }
 
 function actions(o) {
-  const main = recent.has(o.id) && o.status === '已付款'
-    ? `<button type="button" class="btn" data-act="unpaid">↶ 復原（改回待付款）</button>`
-    : o.status === '待付款'
+  const main = o.status === '待付款'
       ? `<button type="button" class="btn ok" data-act="paid">✓ 確認收款 ${money(o.total)}</button>`
       : o.status === '已付款' && o.ship_type === 'pickup'
         ? '<button type="button" class="btn" data-act="handed">🤝 已交貨</button>'
@@ -167,6 +165,12 @@ function renderOrders() {
   $('#empty').classList.toggle('hidden', list.length > 0);
   $('#olist').innerHTML = list.map((o) => {
     const info = statusInfo(o);
+    if (recent.has(o.id) && o.status === '已付款') return `
+    <article class="ocard mini" data-id="${o.id}">
+      <span class="badge t-ok">✓ 已確認收款</span>
+      <span class="o-no">#${esc(o.order_no)}</span><b>${esc(o.name)}</b><span class="mono">${money(o.total)}</span>
+      <button type="button" class="link" data-act="unpaid" data-at="${Date.now()}">復原</button>
+    </article>`;
     return `
     <article class="ocard${selected.has(o.id) ? ' sel' : ''}${isReported(o) ? ' hl' : ''}${o.status === '取消' ? ' cancel' : ''}" data-id="${o.id}">
       <input type="checkbox" class="sel" ${selected.has(o.id) ? 'checked' : ''} aria-label="選取 ${esc(o.order_no)}" />
@@ -254,10 +258,13 @@ $('#olist').addEventListener('click', async (e) => {
     b.disabled = true;
     if (await patch(id, { status: '已付款' })) {
       recent.add(id); renderOrders();
-      toast(`#${o.order_no} 已確認收款 ${money(o.total)}（按卡片上的「復原」可改回）`);
+      toast(`✓ #${o.order_no} 已確認收款 ${money(o.total)}`, 1800);
     } else b.disabled = false;
   }
-  if (b.dataset.act === 'unpaid' && await patch(id, { status: '待付款' })) { recent.delete(id); renderOrders(); toast(`#${o.order_no} 已改回待付款`); }
+  if (b.dataset.act === 'unpaid') {
+    if (Date.now() - +(b.dataset.at || 0) < 1200) return;      // 防止連點把剛確認的又復原
+    if (await patch(id, { status: '待付款' })) { recent.delete(id); renderOrders(); toast(`#${o.order_no} 已改回待付款`); }
+  }
   if (b.dataset.act === 'more') { const open = card.classList.toggle('open'); b.setAttribute('aria-expanded', open); b.textContent = open ? '收起 ▴' : '更多 ▾'; }
   if (b.dataset.act === 'handed' && await patch(id, { status: '已寄出' })) { renderOrders(); toast(`#${o.order_no} 已交貨`); }
   if (b.dataset.act === 'notify') openNotify(o);
