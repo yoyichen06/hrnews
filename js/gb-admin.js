@@ -15,6 +15,7 @@ let dirty = false;     // 設定有沒有改了還沒存
 const selected = new Set();
 let view = 'all';
 const recent = new Set();   // 剛確認收款的單：留在畫面上給你「復原」，換分類才消失
+const expanded = new Set(); // 剛確認、又按「展開」的單：完整顯示（可填單號/已交貨）
 
 // =============== 登入 ===============
 async function boot() {
@@ -105,13 +106,13 @@ function renderFilters() {
 }
 $('#filters').addEventListener('click', (e) => {
   const b = e.target.closest('[data-view]'); if (!b) return;
-  view = b.dataset.view; selected.clear(); recent.clear(); renderOrders();
+  view = b.dataset.view; selected.clear(); recent.clear(); expanded.clear(); renderOrders();
 });
 
 function filtered() {
   const q = $('#q').value.trim().toLowerCase();
   const sh = $('#f-ship').value; const fn = viewFn();
-  const list = orders.filter((o) => (fn(o) || recent.has(o.id)) && (!sh || o.ship_name === sh) && (!q ||
+  const list = orders.filter((o) => (fn(o) || recent.has(o.id) || expanded.has(o.id)) && (!sh || o.ship_name === sh) && (!q ||
     [o.order_no, o.name, o.phone, o.social, o.pay_last5, o.email, o.tracking_no, o.note].some((v) => String(v || '').toLowerCase().includes(q))));
   // 待對帳：先回報的先處理
   if (view === 'reported') list.sort((a, b) => new Date(a.reported_at) - new Date(b.reported_at));
@@ -165,11 +166,11 @@ function renderOrders() {
   $('#empty').classList.toggle('hidden', list.length > 0);
   $('#olist').innerHTML = list.map((o) => {
     const info = statusInfo(o);
-    if (recent.has(o.id) && o.status === '已付款') return `
+    if (recent.has(o.id) && !expanded.has(o.id) && o.status === '已付款') return `
     <article class="ocard mini" data-id="${o.id}">
       <span class="badge t-ok">✓ 已確認收款</span>
       <span class="o-no">#${esc(o.order_no)}</span><b>${esc(o.name)}</b><span class="mono">${money(o.total)}</span>
-      <button type="button" class="link" data-act="unpaid" data-at="${Date.now()}">復原</button>
+      <span class="mini-acts"><button type="button" class="link" data-act="expand">展開</button><button type="button" class="link" data-act="unpaid" data-at="${Date.now()}">復原</button></span>
     </article>`;
     return `
     <article class="ocard${selected.has(o.id) ? ' sel' : ''}${isReported(o) ? ' hl' : ''}${o.status === '取消' ? ' cancel' : ''}" data-id="${o.id}">
@@ -261,6 +262,7 @@ $('#olist').addEventListener('click', async (e) => {
       toast(`✓ #${o.order_no} 已確認收款 ${money(o.total)}`, 1800);
     } else b.disabled = false;
   }
+  if (b.dataset.act === 'expand') { expanded.add(id); renderOrders(); $(`.ocard[data-id="${id}"]`)?.scrollIntoView({ block: 'center' }); return; }
   if (b.dataset.act === 'unpaid') {
     if (Date.now() - +(b.dataset.at || 0) < 1200) return;      // 防止連點把剛確認的又復原
     if (await patch(id, { status: '待付款' })) { recent.delete(id); renderOrders(); toast(`#${o.order_no} 已改回待付款`); }

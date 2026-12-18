@@ -264,13 +264,15 @@ begin
   if o.id is not null then return o; end if;
   d := regexp_replace(normalize(k, NFKC), '\D', '', 'g');
   if d !~ '^09\d{8}$' then return null; end if;
-  -- 來源 IP（Supabase 會帶 x-forwarded-for；拿不到就空白）
-  begin v_ip := split_part(coalesce(current_setting('request.headers', true)::json ->> 'x-forwarded-for', ''), ',', 1);
+  -- 來源 IP：優先用 Cloudflare 給的 cf-connecting-ip；否則用 x-forwarded-for 的「最後一個」（代理加上去的，買家改不了）
+  begin
+    v_ip := coalesce(nullif(current_setting('request.headers', true)::json ->> 'cf-connecting-ip', ''),
+                     trim(regexp_replace(coalesce(current_setting('request.headers', true)::json ->> 'x-forwarded-for', ''), '^.*,', '')));
   exception when others then v_ip := ''; end;
   -- 同一個來源猜同一支手機：15 分鐘 8 次；全部來源合計：1 小時 40 次（避免別人故意把買家鎖住）
   if (select count(*) from gb_lookup_fails f where f.phone = d and f.ip = coalesce(v_ip, '') and f.at > now() - interval '15 minutes') >= 8
      or (select count(*) from gb_lookup_fails f where f.phone = d and f.at > now() - interval '1 hour') >= 40 then
-    raise exception '查詢錯太多次了，請 15 分鐘後再試，或用下單時的專屬連結查詢';
+    raise exception '查詢錯太多次了，請晚一點（最多 1 小時）再試，或用下單時的專屬連結查詢';
   end if;
   select * into o from gb_orders g where g.order_no = regexp_replace(upper(normalize(trim(p_no), NFKC)), '\s', '', 'g') and g.phone = d;
   if o.id is null then

@@ -457,7 +457,8 @@ body.lock #gb-toast, body.admin #gb-toast { bottom: auto !important; top: calc(1
 .ocard.hl { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset; }
 .ocard.cancel { opacity: .55; }
 .ocard.mini { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border-color: rgba(61, 220, 151, .35); }
-.ocard.mini .link { margin-left: auto; padding: 6px 4px 6px 16px; }
+.ocard.mini .mini-acts { margin-left: auto; display: flex; gap: 14px; }
+.ocard.mini .link { padding: 6px 4px; }
 .ocard > input[type=checkbox] { width: 20px; height: 20px; min-height: 0; accent-color: var(--red); margin-top: 3px; }
 .ocard .o-no { font-family: var(--tech); font-size: 16px; }
 .ocard .o-meta { font-size: 13px; color: var(--muted); word-break: break-all; }
