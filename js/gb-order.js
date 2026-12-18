@@ -6,6 +6,8 @@ import {
 import { TW_ZIP } from './tw-zip.js';
 
 const K_CART = 'gb.cart', K_ME = 'gb.me', K_MINE = 'gb.myOrders';
+// 全形數字也接受（有些注音鍵盤會打出全形）
+const digits = (v) => String(v || '').normalize('NFKC').replace(/\D/g, '');
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
 
@@ -15,6 +17,8 @@ const pick = {};               // 每張商品卡目前選的 {size, qty}
 const form = $('#gb-form');
 const F = (n) => form.elements.namedItem(n);
 let client = null;
+let cfgDone; const cfgReady = new Promise((r) => { cfgDone = r; });
+let shopClosed = false;
 const db = async () => (client ||= await sb());
 
 // =================================================================
@@ -30,8 +34,13 @@ function showView(v) {
 $$('.tab').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.tab === 'track') closeDetail(); else setUrl();
   showView(b.dataset.tab);
-  window.scrollTo({ top: $('.tabs').offsetTop, behavior: 'smooth' });
+  toTop();
 }));
+// 捲到內容最上面（扣掉黏在上方的分頁列）
+function toTop(el) {
+  const y = (el || $('#main')).getBoundingClientRect().top + window.scrollY - $('.tabs').offsetHeight - 8;
+  window.scrollTo({ top: Math.max(0, y), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
 function setUrl(params) {
   const u = new URL(location.href); u.search = ''; u.hash = '';
   if (params) Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
@@ -57,8 +66,10 @@ async function init() {
     ]);
     if (error) throw error;
     cfg = data?.data || null;
+    cfgDone();
     if (stats?.orders > 0) { const el = $('#gb-stats'); el.textContent = `🔥 已有 ${stats.orders} 人跟團`; el.classList.remove('hidden'); }
   } catch (e) {
+    cfgDone();
     $('#shop-loading').outerHTML = `<div class="card center"><p>載入失敗：${esc(errMsg(e))}</p><button class="btn" type="button" onclick="location.reload()">重新整理</button></div>`;
     return;
   }
@@ -84,6 +95,7 @@ async function init() {
   updateBar();
 }
 function closed(msg) {
+  shopClosed = true; $('#gb-deadline').classList.add('hidden');
   const c = $('#shop-closed');
   c.innerHTML = `<p class="big">${esc(msg)}</p><p class="hint">已經下單的人可以到「我的訂單」看進度。</p>
     <button type="button" class="btn primary" id="go-track">查我的訂單</button>`;
@@ -92,7 +104,7 @@ function closed(msg) {
 }
 function renderDeadline() {
   const el = $('#gb-deadline');
-  if (!cfg?.deadline) return;
+  if (!cfg?.deadline || shopClosed) return;
   const left = timeLeft(cfg.deadline);
   el.textContent = left ? `⏰ 還剩 ${left}截止（${fmtTime(cfg.deadline)}）` : `已於 ${fmtTime(cfg.deadline)} 截止`;
   el.classList.toggle('urgent', !!left && new Date(cfg.deadline) - Date.now() < 864e5);
@@ -148,8 +160,8 @@ function renderProducts() {
           </div>` : ''}
         ${p.customLabel ? `
           <div class="field custom-field">
-            <label>${esc(p.customLabel)} ${p.customRequired ? '<b class="req">必填</b>' : '<span class="opt">選填</span>'}${p.customFee ? ` <span class="fee">+${p.customFee} 元</span>` : ''}</label>
-            <input class="custom" maxlength="${+p.customMax || 12}" placeholder="${esc(p.customHint || '想印的字')}" autocomplete="off" />
+            <label for="cus-${esc(p.id)}">${esc(p.customLabel)} ${p.customRequired ? '<b class="req">必填</b>' : '<span class="opt">選填</span>'}${p.customFee ? ` <span class="fee">+${p.customFee} 元</span>` : ''}</label>
+            <input class="custom" id="cus-${esc(p.id)}" maxlength="${+p.customMax || 12}" placeholder="${esc(p.customHint || '想印的字')}" autocomplete="off" />
             <p class="hint"><span class="cnt">0</span>/${+p.customMax || 12} 字・送出後不能改，請確認拼字大小寫</p>
           </div>` : ''}
         <p class="picked" aria-live="polite"></p>
@@ -181,9 +193,19 @@ function refreshCard(card) {
   add.textContent = ready ? '加入清單' : '先選尺寸';
   add.classList.toggle('primary', !!ready);
   const parts = [st.size && `${st.size} 號`, custom && `印「${custom}」`, `${st.qty} 件`].filter(Boolean);
-  card.querySelector('.picked').innerHTML = ready
+  card.querySelector('.picked').innerHTML = ready && isPending(p)
     ? `已選：${esc(parts.join('・'))}　<b>${money(unitPrice(p, st.size, custom) * st.qty)}</b>`
     : '';
+  updateBar();
+}
+// 選好了但還沒按「加入清單」的商品（結帳時會自動幫忙加進去，免得漏買）
+function isPending(p) {
+  const st = pick[p.id]; if (!st || p.soldOut) return false;
+  return needSize(p) ? !!st.size : !!st.touched;
+}
+function pendingPicks() {
+  if (!cfg) return [];
+  return $$('#products .product').map((card) => ({ card, p: product(card.dataset.pid) })).filter(({ p }) => p && isPending(p));
 }
 
 $('#products').addEventListener('click', (e) => {
@@ -192,7 +214,7 @@ $('#products').addEventListener('click', (e) => {
   const sizeBtn = e.target.closest('.size');
   if (sizeBtn) { st.size = sizeBtn.dataset.size; card.classList.remove('need'); refreshCard(card); return; }
   const step = e.target.closest('.stepper button');
-  if (step) { st.qty = Math.min(99, Math.max(1, st.qty + +step.dataset.d)); refreshCard(card); return; }
+  if (step) { st.qty = Math.min(99, Math.max(1, st.qty + +step.dataset.d)); st.touched = true; refreshCard(card); return; }
   const zoom = e.target.closest('[data-zoom]');
   if (zoom) { openLightbox(p, +zoom.dataset.zoom); return; }
   const chart = e.target.closest('[data-chart]');
@@ -201,30 +223,35 @@ $('#products').addEventListener('click', (e) => {
 });
 $('#products').addEventListener('input', (e) => {
   if (!e.target.classList.contains('custom')) return;
-  const card = e.target.closest('.product'); card.classList.remove('need-custom'); refreshCard(card);
+  const card = e.target.closest('.product'); card.classList.remove('need-custom');
+  pick[card.dataset.pid].touched = !!e.target.value.trim() || pick[card.dataset.pid].touched; refreshCard(card);
 });
 
-function addToCart(card, p) {
+function addToCart(card, p, quiet = false) {
   const st = pick[p.id];
   const input = card.querySelector('.custom');
   const custom = (input?.value || '').trim();
   if (needSize(p) && !st.size) {
     card.classList.add('need'); card.querySelector('.sizes').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    return toast('請先選尺寸喔 👕');
+    toast('請先選尺寸喔 👕'); return false;
   }
-  if (p.customLabel && p.customRequired && !custom) { card.classList.add('need-custom'); input.focus(); return toast(`請填寫${p.customLabel}`); }
+  if (p.customLabel && p.customRequired && !custom) {
+    card.classList.add('need-custom'); input.scrollIntoView({ behavior: 'smooth', block: 'center' }); input.focus({ preventScroll: true });
+    toast(`請填寫${p.customLabel}`); return false;
+  }
   const same = cart.find((c) => c.pid === p.id && c.size === st.size && c.custom === custom);
   if (same) same.qty = Math.min(99, same.qty + st.qty); else cart.push({ pid: p.id, size: st.size, custom, qty: st.qty });
   const added = `${p.name}${st.size ? ' ' + st.size : ''}${custom ? `「${custom}」` : ''} ×${st.qty}`;
   if (input) input.value = '';
-  st.qty = 1;
+  st.qty = 1; st.size = ''; st.touched = false;
   refreshCard(card);
   renderCart();
   const btn = card.querySelector('.add');
   btn.textContent = '✓ 已加入'; btn.classList.add('done');
   setTimeout(() => { btn.classList.remove('done'); refreshCard(card); }, 1200);
-  toast(`已加入：${added}`);
+  if (!quiet) toast(`已加入：${added}`);
   bump();
+  return added;
 }
 function bump() { const b = $('#bar'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
 
@@ -239,6 +266,7 @@ function bindGallery(slides) {
 }
 let lb = { imgs: [], i: 0, name: '' };
 function openLightbox(p, i) {
+  lastFocus = document.activeElement;
   lb = { imgs: productImages(p), i, name: p.name };
   showLb(); $('#lightbox').classList.remove('hidden'); document.body.classList.add('lock');
   $('#lightbox .lb-x').focus();
@@ -249,7 +277,7 @@ function showLb() {
   $$('.lb-nav').forEach((b) => b.classList.toggle('hidden', lb.imgs.length < 2));
 }
 function lbGo(d) { lb.i = (lb.i + d + lb.imgs.length) % lb.imgs.length; showLb(); }
-function closeLb() { $('#lightbox').classList.add('hidden'); document.body.classList.remove('lock'); }
+function closeLb() { $('#lightbox').classList.add('hidden'); document.body.classList.remove('lock'); if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true }); }
 $('#lightbox').addEventListener('click', (e) => {
   const a = e.target.closest('[data-lb]')?.dataset.lb;
   if (a === 'prev') lbGo(-1); else if (a === 'next') lbGo(1); else if (a === 'close' || e.target.id === 'lightbox' || e.target.tagName === 'FIGURE') closeLb();
@@ -286,7 +314,7 @@ function renderCart() {
       ${img ? `<img class="thumb" src="${esc(img)}" alt="" />` : '<span class="thumb ph"></span>'}
       <div class="ci">
         <b>${esc(p.name)}</b>
-        <span class="tags">${c.size ? `<em>${esc(c.size)}</em>` : ''}${c.custom ? `<em class="cus">印「${esc(c.custom)}」</em>` : ''}</span>
+        <span class="tags">${c.size ? `<select class="csize" data-i="${i}" aria-label="${esc(p.name)} 尺寸">${p.sizes.map((z) => `<option ${z.name === c.size ? 'selected' : ''}>${esc(z.name)}</option>`).join('')}</select>` : ''}${c.custom ? `<em class="cus">印「${esc(c.custom)}」</em>` : ''}</span>
         <span class="unit">${money(unitPrice(p, c.size, c.custom))} / 件</span>
       </div>
       <div class="cr">
@@ -309,6 +337,13 @@ $('#cart').addEventListener('click', (e) => {
     c.qty = Math.min(99, c.qty + +st.dataset.d); renderCart(); return;
   }
   const rm = e.target.closest('[data-rm]'); if (rm) removeItem(+rm.dataset.rm);
+});
+$('#cart').addEventListener('change', (e) => {
+  if (!e.target.classList.contains('csize')) return;
+  const i = +e.target.dataset.i; const c = cart[i];
+  const same = cart.find((x, j) => j !== i && x.pid === c.pid && x.size === e.target.value && x.custom === c.custom);
+  if (same) { same.qty = Math.min(99, same.qty + c.qty); cart.splice(i, 1); } else c.size = e.target.value;
+  renderCart(); toast(`已改成 ${e.target.value} 號`);
 });
 function removeItem(i) {
   const [gone] = cart.splice(i, 1); renderCart();
@@ -375,21 +410,25 @@ function saveMe() {
   me.ship = curShip()?.id; save(K_ME, me);
 }
 // 手機自動整理成數字
-F('phone').addEventListener('input', (e) => { const v = e.target.value.replace(/[^\d]/g, ''); if (v !== e.target.value) e.target.value = v; });
-$('#l-phone').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^\d]/g, ''); });
+const onlyDigits = (e) => { const v = digits(e.target.value); if (v !== e.target.value) e.target.value = v; };
+F('phone').addEventListener('input', onlyDigits);
+$('#l-phone').addEventListener('input', onlyDigits);
+$('#l-no').addEventListener('input', onlyDigits);
 form.addEventListener('input', (e) => clearErr(e.target.closest('.field') || e.target));
 form.addEventListener('change', (e) => clearErr(e.target.closest('.field') || e.target));
 
 // =================================================================
 // 金額 / 底部列
 // =================================================================
-function totals() {
-  const sub = cart.reduce((n, c) => n + unitPrice(product(c.pid), c.size, c.custom) * c.qty, 0);
+function totals(pend = []) {
+  const extra = pend.map(({ card, p }) => ({ pid: p.id, size: pick[p.id].size, custom: (card.querySelector('.custom')?.value || '').trim(), qty: pick[p.id].qty }));
+  const all = cart.concat(extra);
+  const sub = all.reduce((n, c) => n + unitPrice(product(c.pid), c.size, c.custom) * c.qty, 0);
   const ship = curShip();
   let fee = ship?.fee || 0;
   const free = !!(cfg.freeShipOver && sub >= cfg.freeShipOver);
   if (free) fee = 0;
-  return { sub, fee, total: sub + fee, pcs: cart.reduce((n, c) => n + c.qty, 0), ship, free };
+  return { sub, fee, total: sub + fee, pcs: all.reduce((n, c) => n + c.qty, 0), ship, free };
 }
 function updateBar() {
   const bar = $('#bar');
@@ -397,13 +436,21 @@ function updateBar() {
   bar.classList.toggle('hidden', !show);
   document.body.classList.toggle('has-bar', show);
   if (!show) return;
-  const t = totals();
-  $('#bar-count').textContent = t.pcs ? `${t.pcs} 件` : '還沒選商品';
+  const pend = pendingPicks();
+  const t = totals(pend);
+  const pp = pend.reduce((n, { p }) => n + pick[p.id].qty, 0);
+  $('#bar-count').textContent = t.pcs ? `${t.pcs} 件${pp ? `（${pp} 件還沒加入）` : ''}` : '還沒選商品';
   $('#bar-total').textContent = money(t.pcs ? t.total : 0);
   $('#bar-ship').textContent = t.pcs ? (t.ship ? (t.fee ? `含運費 ${t.fee}` : (t.free ? '已達免運' : '免運')) : '') : '';
-  $('#bar-btn').textContent = t.pcs ? '確認訂單 →' : '先選商品';
+  $('#bar-btn').textContent = pp ? '加入並結帳 →' : t.pcs ? '確認訂單 →' : '先選商品';
 }
 $('#bar-btn').addEventListener('click', () => {
+  const pend = pendingPicks();
+  if (pend.length) {
+    const added = [];
+    for (const { card, p } of pend) { const a = addToCart(card, p, true); if (!a) return; added.push(a); }
+    toast(`已幫你加入：${added.join('、')}`, 3500);
+  }
   if (!cart.length) { $('#products').scrollIntoView({ behavior: 'smooth' }); return toast('先挑商品、選好尺寸，按「加入清單」'); }
   if (!validate()) return;
   openConfirm();
@@ -448,8 +495,24 @@ function validate() {
 // =================================================================
 // 確認視窗 + 送出
 // =================================================================
-function openSheet(el) { el.classList.remove('hidden'); document.body.classList.add('lock'); requestAnimationFrame(() => el.classList.add('open')); el.querySelector('.x')?.focus(); }
-function closeSheet(el) { el.classList.remove('open'); document.body.classList.remove('lock'); setTimeout(() => el.classList.add('hidden'), 180); }
+let lastFocus = null;
+function openSheet(el) {
+  lastFocus = document.activeElement; hideToast();
+  el.classList.remove('hidden'); document.body.classList.add('lock'); requestAnimationFrame(() => el.classList.add('open')); el.querySelector('.x')?.focus();
+}
+function closeSheet(el) {
+  el.classList.remove('open'); document.body.classList.remove('lock'); setTimeout(() => el.classList.add('hidden'), 180);
+  if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true });
+}
+// Tab 鍵不要跑出彈出視窗
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const box = [...$$('.sheet:not(.hidden)'), ...$$('#lightbox:not(.hidden)')].pop(); if (!box) return;
+  const f = $$('button:not([disabled]), a[href], input:not([disabled]), select, textarea', box).filter((x) => x.offsetParent !== null);
+  if (!f.length) return;
+  if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+});
 $$('.sheet').forEach((sh) => sh.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(sh); }));
 
 function shipSummary() {
@@ -506,7 +569,19 @@ $('#submit').addEventListener('click', async () => {
     closeSheet($('#sheet'));
     showDone(o);
   } catch (e) {
-    $('#submit-err').textContent = '送出失敗：' + errMsg(e);
+    const m = errMsg(e);
+    if (/售完|尺寸|商品|沒有開放|截止/.test(m)) {
+      // 設定可能剛被主揪改了：重新載入，把不能買的東西拿掉
+      const before = cart.map((c) => product(c.pid)?.name);
+      try { const s2 = await db(); const { data } = await s2.from('gb_config').select('data').eq('id', 1).maybeSingle(); if (data?.data) cfg = data.data; } catch (_) {}
+      if (!cfg.open) { closeSheet($('#sheet')); location.reload(); return; }
+      sanitizeCart(); renderProducts(); renderCart();
+      const gone = before.filter((n, i) => !cart.some((c) => product(c.pid)?.name === n) && before.indexOf(n) === i);
+      closeSheet($('#sheet'));
+      toast(gone.length ? `「${gone.join('、')}」剛剛賣完了，已從清單拿掉，請再確認一次` : m, 6000);
+      return;
+    }
+    $('#submit-err').textContent = '送出失敗：' + m;
     btn.disabled = false;
   } finally {
     btn.textContent = '送出訂單';
@@ -535,7 +610,7 @@ document.addEventListener('click', (e) => {
   const c = e.target.closest('[data-copy]'); if (c) copyText(c.dataset.copy, c.dataset.label || '');
 });
 
-const orderLink = (o) => `${location.origin}${location.pathname}?o=${encodeURIComponent(o.order_no)}&k=${encodeURIComponent(o.token)}`;
+const orderLink = (o) => `${location.origin}${location.pathname}?o=${encodeURIComponent(o.order_no)}&k=${encodeURIComponent(o.token || '')}`;
 function lineShare(o) {
   const txt = `我的 ${cfg?.title || 'H&R 團購'} 訂單\n編號：${o.order_no}\n金額：${money(o.total)}\n查進度：${orderLink(o)}`;
   return `https://line.me/R/msg/text/?${encodeURIComponent(txt)}`;
@@ -575,7 +650,7 @@ function showDone(o) {
     <p class="center"><button type="button" class="link" id="again">再下一張訂單</button></p>`;
   d.classList.remove('hidden');
   updateBar();
-  window.scrollTo({ top: $('.tabs').offsetTop, behavior: 'smooth' });
+  toTop();
   $('#again').addEventListener('click', () => {
     d.classList.add('hidden'); d.innerHTML = ''; form.classList.remove('hidden');
     $$('.steps li').forEach((li, i) => li.classList.toggle('on', i === 0));
@@ -591,9 +666,11 @@ document.addEventListener('click', (e) => {
 // 我的訂單
 // =================================================================
 function mine() { return load(K_MINE, []); }
+// 用手機查到的單不會拿到專屬碼，就用手機當查詢鑰匙
+const keyOf = (o) => o.token || o._key || '';
 function remember(o) {
   const list = mine().filter((m) => m.no !== o.order_no);
-  list.unshift({ no: o.order_no, key: o.token, at: o.created_at, total: o.total, status: statusInfo(o).label, tone: statusInfo(o).tone });
+  list.unshift({ no: o.order_no, key: keyOf(o), at: o.created_at, total: o.total, status: statusInfo(o).label, tone: statusInfo(o).tone });
   list.sort((a, b) => new Date(b.at) - new Date(a.at));
   save(K_MINE, list.slice(0, 30));
   updateMineCount();
@@ -636,7 +713,7 @@ async function openDetail(no, key, wantReport = false) {
   $('#track-home').classList.add('hidden');
   $('#lookup-msg').textContent = '';
   box.innerHTML = '<div class="card skeleton" aria-busy="true"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div>';
-  window.scrollTo({ top: $('.tabs').offsetTop, behavior: 'smooth' });
+  toTop();
   let o;
   try {
     const s = await db();
@@ -652,8 +729,10 @@ async function openDetail(no, key, wantReport = false) {
     $('#lookup-msg').textContent = '查不到這張訂單，請確認訂單編號和手機是不是下單時填的。';
     return;
   }
+  if (!o.token) o._key = key;
+  await cfgReady;          // 等團購設定（匯款帳號）載入完再畫，不然會缺帳號
   remember(o);
-  setUrl({ o: o.order_no, k: o.token });
+  if (o.token) setUrl({ o: o.order_no, k: o.token }); else setUrl();
   renderDetail(o, wantReport);
 }
 
@@ -666,7 +745,7 @@ function renderDetail(o, wantReport) {
     [o.ship_type === 'pickup' ? '已交貨' : '已寄出', o.shipped_at],
   ];
   const curIdx = { unpaid: 0, reported: 1, paid: 2, shipped: 3, cancel: -1 }[info.key];
-  const canCancel = o.status === '待付款' && !o.reported_at;
+  const canCancel = o.status === '待付款' && !o.reported_at && !!o.token;
   const box = $('#track-detail');
   box.innerHTML = `
     <button type="button" class="link back" id="back">‹ 返回我的訂單</button>
@@ -720,10 +799,11 @@ function renderDetail(o, wantReport) {
     </div>
 
     <div class="card savebox">
-      <h3>📌 存下這張訂單</h3>
+      <h3>${o.token ? '📌 存下這張訂單' : '🔒 為了保護個資'}</h3>
+      ${o.token ? '' : '<p class="hint">用手機查詢時，姓名和地址會部分隱藏、也不能線上取消。用下單時拿到的「專屬連結」打開就能看完整內容。</p>'}
       <div class="row">
-        <button type="button" class="btn" data-copy="${esc(orderLink(o))}" data-label="專屬連結">複製專屬連結</button>
-        <a class="btn line" href="${esc(lineShare(o))}" target="_blank" rel="noopener">傳到 LINE</a>
+        ${o.token ? `<button type="button" class="btn" data-copy="${esc(orderLink(o))}" data-label="專屬連結">複製專屬連結</button>
+        <a class="btn line" href="${esc(lineShare(o))}" target="_blank" rel="noopener">傳到 LINE</a>` : ''}
         ${cfg?.contactUrl ? `<a class="btn" href="${esc(cfg.contactUrl)}" target="_blank" rel="noopener">💬 ${esc(cfg.contactLabel || '聯絡主揪')}</a>` : ''}
       </div>
     </div>
@@ -732,20 +812,21 @@ function renderDetail(o, wantReport) {
   $('#back').addEventListener('click', () => { closeDetail(); renderMine(); });
   $('#report')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const last5 = $('#r-last5').value.replace(/\D/g, '');
+    const last5 = digits($('#r-last5').value);
     const msg = $('#report-msg'); msg.textContent = '';
     if (last5.length !== 5) { msg.textContent = '末五碼要是 5 位數字'; $('#r-last5').focus(); return; }
     const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
     try {
       const s = await db();
-      const { data, error } = await s.rpc('gb_report_payment', { p_no: o.order_no, p_key: o.token, p_last5: last5, p_note: $('#r-note').value.trim() });
+      const { data, error } = await s.rpc('gb_report_payment', { p_no: o.order_no, p_key: keyOf(o), p_last5: last5, p_note: $('#r-note').value.trim() });
       if (error) throw error;
+      if (!data.token) data._key = keyOf(o);
       remember(data); renderDetail(data);
       toast('回報成功！等主揪對帳就好 🙌');
-      window.scrollTo({ top: $('.tabs').offsetTop, behavior: 'smooth' });
+      toTop();
     } catch (ex) { msg.textContent = errMsg(ex); btn.disabled = false; }
   });
-  $('#r-last5')?.addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  $('#r-last5')?.addEventListener('input', onlyDigits);
   $('#cancel')?.addEventListener('click', async () => {
     if (!confirm(`確定要取消訂單 #${o.order_no} 嗎？取消後就不能恢復了。`)) return;
     try {
@@ -755,7 +836,7 @@ function renderDetail(o, wantReport) {
       remember(data); renderDetail(data); toast('訂單已取消');
     } catch (ex) { toast(errMsg(ex)); }
   });
-  if (wantReport && $('#report-card')) setTimeout(() => { $('#report-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#r-last5').focus({ preventScroll: true }); }, 300);
+  if (wantReport && $('#report-card')) setTimeout(() => { toTop($('#report-card')); $('#r-last5').focus({ preventScroll: true }); }, 300);
 }
 
 init();

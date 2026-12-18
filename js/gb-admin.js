@@ -1,6 +1,6 @@
 // 團購後台：訂單（對帳、寄出、通知買家）、叫貨統計、郵局寄件匯出、團購設定。
 import {
-  sb, $, $$, money, esc, uid, toast, copyText, errMsg, STATUSES, SHIP_TYPES, DEFAULT_CONFIG,
+  sb, $, $$, money, esc, uid, toast, hideToast, copyText, errMsg, STATUSES, SHIP_TYPES, DEFAULT_CONFIG,
   parseSizes, sizesToStr, itemLine, fullAddress, productImages, fmtTime, timeLeft, statusInfo, LINKS,
 } from './gb-common.js';
 
@@ -14,6 +14,7 @@ let cfg = null;
 let dirty = false;     // 設定有沒有改了還沒存
 const selected = new Set();
 let view = 'all';
+const recent = new Set();   // 剛確認收款的單：留在畫面上給你「復原」，換分類才消失
 
 // =============== 登入 ===============
 async function boot() {
@@ -27,7 +28,7 @@ async function boot() {
   if (!isAdmin) { showNoAdmin(data.user.email); return; }
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  await Promise.all([loadConfig(), loadOrders()]);
+  await Promise.all([loadConfig(), loadOrders(true)]);
 }
 function showLogin() { $('#login').classList.remove('hidden'); $('#app').classList.add('hidden'); }
 function showNoAdmin(email, err) {
@@ -104,13 +105,13 @@ function renderFilters() {
 }
 $('#filters').addEventListener('click', (e) => {
   const b = e.target.closest('[data-view]'); if (!b) return;
-  view = b.dataset.view; selected.clear(); renderOrders();
+  view = b.dataset.view; selected.clear(); recent.clear(); renderOrders();
 });
 
 function filtered() {
   const q = $('#q').value.trim().toLowerCase();
   const sh = $('#f-ship').value; const fn = viewFn();
-  const list = orders.filter((o) => fn(o) && (!sh || o.ship_name === sh) && (!q ||
+  const list = orders.filter((o) => (fn(o) || recent.has(o.id)) && (!sh || o.ship_name === sh) && (!q ||
     [o.order_no, o.name, o.phone, o.social, o.pay_last5, o.email, o.tracking_no, o.note].some((v) => String(v || '').toLowerCase().includes(q))));
   // 待對帳：先回報的先處理
   if (view === 'reported') list.sort((a, b) => new Date(a.reported_at) - new Date(b.reported_at));
@@ -136,20 +137,27 @@ function payInfo(o) {
 }
 
 function actions(o) {
-  const main = o.status === '待付款'
-    ? `<button type="button" class="btn ok" data-act="paid">✓ 確認收款 ${money(o.total)}</button>`
-    : o.status === '已付款' && o.ship_type === 'pickup'
-      ? '<button type="button" class="btn" data-act="handed">🤝 已交貨</button>'
-      : '';
+  const main = recent.has(o.id) && o.status === '已付款'
+    ? `<button type="button" class="btn" data-act="unpaid">↶ 復原（改回待付款）</button>`
+    : o.status === '待付款'
+      ? `<button type="button" class="btn ok" data-act="paid">✓ 確認收款 ${money(o.total)}</button>`
+      : o.status === '已付款' && o.ship_type === 'pickup'
+        ? '<button type="button" class="btn" data-act="handed">🤝 已交貨</button>'
+        : '';
   const trk = o.ship_type !== 'pickup' && o.status !== '取消' && o.status !== '待付款'
-    ? `<input class="trk mono" placeholder="郵件號碼（填了自動標已寄出）" value="${esc(o.tracking_no || '')}" aria-label="郵件號碼" />` : '';
+    ? `<input class="trk mono" inputmode="numeric" placeholder="郵件號碼（填了自動標已寄出）" value="${esc(o.tracking_no || '')}" aria-label="郵件號碼" />` : '';
   return `${main}${trk}
-    <input class="bmsg" placeholder="💬 給買家的留言（買家看得到）" value="${esc(o.buyer_msg || '')}" aria-label="給買家的留言" />
-    <input class="anote" placeholder="🔒 內部備註（只有你看得到）" value="${esc(o.admin_note || '')}" aria-label="內部備註" />
     <div class="row">
-      <select class="st" aria-label="狀態">${STATUSES.map((x) => `<option ${x === o.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
-      <button type="button" class="btn" data-act="notify">✉ 通知文字</button>
-      <button type="button" class="btn" data-act="del" aria-label="刪除訂單">🗑</button>
+      <button type="button" class="btn" data-act="notify">✉ 通知買家</button>
+      <button type="button" class="btn o-more" data-act="more" aria-expanded="false">更多 ▾</button>
+    </div>
+    <div class="o-extra">
+      <input class="bmsg" placeholder="💬 給買家的留言（買家看得到）" value="${esc(o.buyer_msg || '')}" aria-label="給買家的留言" />
+      <input class="anote" placeholder="🔒 內部備註（只有你看得到）" value="${esc(o.admin_note || '')}" aria-label="內部備註" />
+      <div class="row">
+        <select class="st grow" aria-label="狀態">${STATUSES.map((x) => `<option ${x === o.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        <button type="button" class="btn" data-act="del" aria-label="刪除訂單">🗑</button>
+      </div>
     </div>`;
 }
 
@@ -165,9 +173,9 @@ function renderOrders() {
       <div class="o-meta">
         <div class="row" style="gap:8px;align-items:center"><span class="o-no">#${esc(o.order_no)}</span><span class="badge t-${info.tone}">${info.label}</span></div>
         <div>${fmtTime(o.created_at)} 下單</div>
-        <div style="margin-top:6px"><b>${esc(o.name)}</b>　<span class="mono">${esc(o.phone)}</span></div>
-        ${o.social ? `<div>${esc(o.social)}</div>` : ''}${o.email ? `<div>${esc(o.email)}</div>` : ''}
-        <div style="margin-top:6px">${esc(o.ship_name || '')}：${esc(fullAddress(o))}</div>
+        <div style="margin-top:6px"><b>${esc(o.name)}</b>　<a class="mono o-tel" href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
+        ${o.social ? `<div>${esc(o.social)}</div>` : ''}
+        <div class="o-extra">${o.email ? `<div>${esc(o.email)}</div>` : ''}<div style="margin-top:6px">${esc(o.ship_name || '')}：${esc(fullAddress(o))}</div></div>
       </div>
       <div class="o-items">
         <ul>${o.items.map((i) => `<li>${esc(itemLine(i))}</li>`).join('')}</ul>
@@ -175,7 +183,7 @@ function renderOrders() {
       </div>
       <div class="o-pay">
         <div class="o-amt">${money(o.total)}</div>
-        <div class="muted">商品 ${money(o.subtotal)}・運費 ${o.ship_fee}</div>
+        <div class="muted o-extra">商品 ${money(o.subtotal)}・運費 ${o.ship_fee}</div>
         <div style="margin-top:6px">${payInfo(o)}</div>
         ${o.tracking_no ? `<div style="margin-top:6px">📦 <span class="mono">${esc(o.tracking_no)}</span></div>` : ''}
       </div>
@@ -224,7 +232,9 @@ $('#olist').addEventListener('change', async (e) => {
     if (await patch(id, { status: st })) { toast(`#${o.order_no} → ${st}`); renderOrders(); }
   }
   if (e.target.classList.contains('trk')) {
-    const v = e.target.value.trim().replace(/\s+/g, '');
+    const v = e.target.value.normalize('NFKC').trim().replace(/[\s-]+/g, '');
+    if (v && !/^\d{12,22}$/.test(v) && !confirm(`「${v}」看起來不像郵局的郵件號碼（通常是 14 位數字）。\n確定要存，並把訂單標成已寄出嗎？`)) { e.target.value = o.tracking_no || ''; return; }
+    e.target.value = v;
     const f = { tracking_no: v || null };
     if (v && o.status !== '已寄出') f.status = '已寄出';
     if (await patch(id, f)) { toast(f.status ? `#${o.order_no} 已標成已寄出` : '已儲存郵件號碼'); renderOrders(); }
@@ -243,10 +253,12 @@ $('#olist').addEventListener('click', async (e) => {
   if (b.dataset.act === 'paid') {
     b.disabled = true;
     if (await patch(id, { status: '已付款' })) {
-      renderOrders();
-      undoToast(`#${o.order_no} 已確認收款 ${money(o.total)}`, async () => { if (await patch(id, { status: '待付款' })) renderOrders(); });
+      recent.add(id); renderOrders();
+      toast(`#${o.order_no} 已確認收款 ${money(o.total)}（按卡片上的「復原」可改回）`);
     } else b.disabled = false;
   }
+  if (b.dataset.act === 'unpaid' && await patch(id, { status: '待付款' })) { recent.delete(id); renderOrders(); toast(`#${o.order_no} 已改回待付款`); }
+  if (b.dataset.act === 'more') { const open = card.classList.toggle('open'); b.setAttribute('aria-expanded', open); b.textContent = open ? '收起 ▴' : '更多 ▾'; }
   if (b.dataset.act === 'handed' && await patch(id, { status: '已寄出' })) { renderOrders(); toast(`#${o.order_no} 已交貨`); }
   if (b.dataset.act === 'notify') openNotify(o);
   if (b.dataset.act === 'del') {
@@ -272,7 +284,7 @@ $('#bulk-paid').addEventListener('click', async () => {
   if (!ids.length) return toast('勾選的訂單裡沒有「待付款」的');
   const sum = ids.reduce((n, id) => n + byId(id).total, 0);
   if (!confirm(`把 ${ids.length} 筆訂單標成「已確認收款」？合計 ${money(sum)}`)) return;
-  if (await patch(ids, { status: '已付款' })) { selected.clear(); renderOrders(); toast(`已確認收款 ${ids.length} 筆，共 ${money(sum)}`); }
+  if (await patch(ids, { status: '已付款' })) { ids.forEach((id) => recent.add(id)); selected.clear(); renderOrders(); toast(`已確認收款 ${ids.length} 筆，共 ${money(sum)}`); }
 });
 $('#bulk-apply').addEventListener('click', async () => {
   const st = $('#bulk-status').value;
@@ -284,6 +296,7 @@ $('#bulk-apply').addEventListener('click', async () => {
 
 // ---------- 對話框 ----------
 function openDlg(title, body, foot = '') {
+  hideToast();
   $('#dlg-title').textContent = title; $('#dlg-body').innerHTML = body; $('#dlg-foot').innerHTML = foot;
   const d = $('#dlg'); d.classList.remove('hidden'); document.body.classList.add('lock');
   requestAnimationFrame(() => d.classList.add('open'));
@@ -295,7 +308,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#dlg
 // ---------- 通知買家的文字（貼到 IG / LINE 私訊） ----------
 const orderLink = (o) => `${shopUrl()}?o=${encodeURIComponent(o.order_no)}&k=${encodeURIComponent(o.token)}`;
 function notifyTexts(o) {
-  const hi = `${o.name} 你好～這裡是${cfg?.title || 'H&R 團購'}主揪`;
+  const hi = `${o.name} 你好～這裡是「${cfg?.title || 'H&R 團購'}」的主揪`;
   const link = `訂單進度：${orderLink(o)}`;
   const bank = [cfg?.bankName && `${cfg.bankName}${cfg.bankCode ? `（${cfg.bankCode}）` : ''}`, cfg?.bankAccount && `帳號 ${cfg.bankAccount}`, cfg?.bankHolder && `戶名 ${cfg.bankHolder}`].filter(Boolean).join('\n');
   const t = [];
@@ -312,11 +325,22 @@ function openNotify(o) {
     <p class="hint">複製後貼到 IG / LINE 私訊給買家。${o.social ? `買家社群：<b>${esc(o.social)}</b>` : ''}</p>
     <div class="filters" id="nt-tabs">${texts.map(([k], i) => `<button type="button" class="fchip${i ? '' : ' on'}" data-i="${i}">${k}</button>`).join('')}</div>
     <textarea id="nt-text" class="dlg-txt" rows="9">${esc(texts[0][1])}</textarea>`,
-  '<button type="button" class="btn primary" id="nt-copy">複製這段文字</button>');
+  `<div class="row">
+    <button type="button" class="btn primary grow" id="nt-copy">複製文字</button>
+    <a class="btn line" id="nt-line" target="_blank" rel="noopener">LINE</a>
+    <a class="btn" id="nt-sms">📱 簡訊</a>
+    <a class="btn" href="tel:${esc(o.phone)}">📞</a>
+  </div>`);
+  const links = () => {
+    const t = $('#nt-text').value;
+    $('#nt-line').href = `https://line.me/R/msg/text/?${encodeURIComponent(t)}`;
+    $('#nt-sms').href = `sms:${o.phone}${/iPhone|iPad|Mac/.test(navigator.userAgent) ? '&' : '?'}body=${encodeURIComponent(t)}`;
+  };
+  links(); $('#nt-text').addEventListener('input', links);
   $('#nt-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-i]'); if (!b) return;
     $$('#nt-tabs .fchip').forEach((x) => x.classList.toggle('on', x === b));
-    $('#nt-text').value = texts[+b.dataset.i][1];
+    $('#nt-text').value = texts[+b.dataset.i][1]; links();
   });
   $('#nt-copy').addEventListener('click', () => copyText($('#nt-text').value, '通知文字'));
 }

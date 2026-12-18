@@ -147,7 +147,7 @@ begin
   end if;
 
   nm := left(trim(coalesce(p ->> 'name', '')), 40);
-  ph := regexp_replace(coalesce(p ->> 'phone', ''), '\D', '', 'g');
+  ph := regexp_replace(normalize(coalesce(p ->> 'phone', ''), NFKC), '\D', '', 'g');
   if nm = '' then raise exception '請填寫收件人姓名'; end if;
   if length(ph) < 8 or length(ph) > 15 then raise exception '電話格式不正確'; end if;
 
@@ -248,36 +248,80 @@ $$;
 
 -- 查詢訂單：訂單編號 + 手機（或專屬連結代碼）
 drop function if exists gb_lookup(text, text);
+-- 用「訂單編號＋專屬碼(token)」或「訂單編號＋手機」找訂單。
+-- 用手機找：同一支手機 15 分鐘內猜錯 8 次就暫停，避免有人知道手機號碼後亂猜訂單編號。
+create table if not exists gb_lookup_fails (phone text not null, at timestamptz not null default now());
+create index if not exists gb_lookup_fails_idx on gb_lookup_fails (phone, at);
+alter table gb_lookup_fails enable row level security;
+
+create or replace function gb_find(p_no text, p_key text) returns gb_orders
+language plpgsql security definer set search_path = public as $$
+declare o gb_orders; k text := trim(coalesce(p_key, '')); d text;
+begin
+  if k = '' or coalesce(trim(p_no), '') = '' then return null; end if;
+  select * into o from gb_orders g where g.order_no = upper(trim(p_no)) and g.token = k;
+  if o.id is not null then return o; end if;
+  d := regexp_replace(normalize(k, NFKC), '\D', '', 'g');
+  if d !~ '^09\d{8}$' then return null; end if;
+  if (select count(*) from gb_lookup_fails f where f.phone = d and f.at > now() - interval '15 minutes') >= 8 then
+    raise exception '查詢錯太多次了，請 15 分鐘後再試，或私訊主揪';
+  end if;
+  select * into o from gb_orders g where g.order_no = regexp_replace(upper(normalize(trim(p_no), NFKC)), '\s', '', 'g') and g.phone = d;
+  if o.id is null then
+    insert into gb_lookup_fails (phone) values (d);
+    delete from gb_lookup_fails where at < now() - interval '1 day';
+  end if;
+  return o;
+end;
+$$;
+
+-- 買家看到的內容：用手機查的只給部分遮蔽的姓名地址，也不給專屬碼（不能取消訂單）
+create or replace function gb_buyer_view(o gb_orders, p_key text) returns jsonb
+language sql immutable as $$
+  select case when o.token = trim(coalesce(p_key, '')) then gb_public_order(o)
+  else gb_public_order(o) - 'token' - 'email' - 'social' || jsonb_build_object(
+    'masked', true,
+    'name', left(o.name, 1) || repeat('○', greatest(char_length(o.name) - 2, 1)) || case when char_length(o.name) > 2 then right(o.name, 1) else '' end,
+    'address', case when coalesce(o.address, '') = '' then '' else left(o.address, 3) || '…（已隱藏）' end,
+    'ipostbox', o.ipostbox,
+    'note', '')
+  end;
+$$;
+
+drop function if exists gb_lookup(text, text);
 create or replace function gb_lookup(p_no text, p_key text) returns jsonb
-language sql stable security definer set search_path = public as $$
-  select gb_public_order(o) from gb_orders o
-  where o.order_no = upper(trim(p_no)) and gb_match(o, p_key)
-  limit 1;
+language plpgsql volatile security definer set search_path = public as $$
+declare o gb_orders := gb_find(p_no, p_key);
+begin
+  if o.id is null then return null; end if;
+  return gb_buyer_view(o, p_key);
+end;
 $$;
 
 -- 回報已匯款（末五碼 + 補充說明），只限「待付款」
 drop function if exists gb_report_payment(text, text, text);
 create or replace function gb_report_payment(p_no text, p_key text, p_last5 text, p_note text default '') returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare d text := left(regexp_replace(coalesce(p_last5, ''), '\D', '', 'g'), 5); o gb_orders;
+declare d text := left(regexp_replace(normalize(coalesce(p_last5, ''), NFKC), '\D', '', 'g'), 5); o gb_orders := gb_find(p_no, p_key);
 begin
   if length(d) <> 5 then raise exception '帳號末五碼要是 5 位數字'; end if;
+  if o.id is null then raise exception '找不到這張訂單'; end if;
   update gb_orders g set pay_last5 = d, pay_note = left(trim(coalesce(p_note, '')), 120), reported_at = now()
-  where g.order_no = upper(trim(p_no)) and gb_match(g, p_key) and g.status = '待付款'
+  where g.id = o.id and g.status = '待付款'
   returning * into o;
   if o.id is null then raise exception '這張訂單目前不能回報匯款（可能已確認或已取消）'; end if;
-  return gb_public_order(o);
+  return gb_buyer_view(o, p_key);
 end;
 $$;
 
--- 買家自己取消（只限還沒回報匯款的「待付款」訂單）
+-- 買家自己取消（只限還沒回報匯款的「待付款」訂單，而且要有專屬碼）
 create or replace function gb_cancel_order(p_no text, p_key text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare o gb_orders;
 begin
   update gb_orders g set status = '取消',
          admin_note = trim(coalesce(g.admin_note, '') || ' 買家自行取消')
-  where g.order_no = upper(trim(p_no)) and gb_match(g, p_key)
+  where g.order_no = upper(trim(p_no)) and g.token = trim(coalesce(p_key, ''))
     and g.status = '待付款' and g.reported_at is null
   returning * into o;
   if o.id is null then raise exception '這張訂單已經回報匯款或處理中，要取消請私訊主揪'; end if;
@@ -296,6 +340,7 @@ $$;
 
 revoke all on function gb_place_order(jsonb) from public;
 revoke all on function gb_lookup(text, text) from public;
+revoke all on function gb_find(text, text) from public;
 revoke all on function gb_report_payment(text, text, text, text) from public;
 revoke all on function gb_cancel_order(text, text) from public;
 revoke all on function gb_public_stats() from public;
@@ -323,6 +368,9 @@ begin
     execute $p$create policy "gb_images_admin_update" on storage.objects for update to authenticated using (bucket_id = 'gb-images' and public.gb_is_admin())$p$;
     execute $p$create policy "gb_images_admin_delete" on storage.objects for delete to authenticated using (bucket_id = 'gb-images' and public.gb_is_admin())$p$;
   end if;
+exception when others then
+  -- 圖片空間建不起來也不影響下單功能；後台上傳圖片時會自動改存進設定檔
+  raise warning 'gb-images storage setup skipped: %', sqlerrm;
 end
 $do$;
 
