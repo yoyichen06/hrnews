@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>戰隊衣服團購</title>
+  <meta name="description" content="戰隊衣服團購下單 / 查詢訂單" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/gb.css" />
+</head>
+<body>
+  <header class="gb-hero">
+    <div class="wrap">
+      <p class="gb-kicker">GROUP BUY</p>
+      <h1 id="gb-title">戰隊衣服團購</h1>
+      <p id="gb-intro" class="gb-intro"></p>
+      <p id="gb-state" class="gb-state"></p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <nav class="gb-tabs" role="tablist">
+      <button class="on" data-tab="order" role="tab">我要下單</button>
+      <button data-tab="lookup" role="tab">查詢訂單 / 回報匯款</button>
+    </nav>
+
+    <!-- 下單 -->
+    <section id="tab-order">
+      <div id="gb-loading" class="card muted">載入中…</div>
+      <div id="gb-closed" class="card hidden"></div>
+
+      <form id="gb-form" class="hidden" novalidate>
+        <h2 class="step"><span>1</span>選商品</h2>
+        <div id="gb-products" class="products"></div>
+
+        <div class="card cart">
+          <h3>購物清單</h3>
+          <ul id="gb-cart" class="cart-list"></ul>
+          <p id="gb-cart-empty" class="muted">還沒選任何商品，請在上面按「加入」。</p>
+        </div>
+
+        <h2 class="step"><span>2</span>收件資料</h2>
+        <div class="card grid">
+          <label>收件人姓名 <b class="req">*</b>
+            <input name="rname" autocomplete="name" maxlength="40" required placeholder="請填真實姓名（寄件用）" />
+          </label>
+          <label>手機 <b class="req">*</b>
+            <input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="09xxxxxxxx" />
+          </label>
+          <label>社群暱稱 / LINE / IG
+            <input name="social" maxlength="80" placeholder="方便主揪聯絡你" />
+          </label>
+          <label>Email（選填）
+            <input name="email" type="email" autocomplete="email" maxlength="120" />
+          </label>
+        </div>
+
+        <h2 class="step"><span>3</span>寄送方式</h2>
+        <div class="card">
+          <div id="gb-ship" class="ship-list"></div>
+
+          <div id="ship-address" class="grid hidden">
+            <label>縣市 <b class="req">*</b>
+              <select name="city"><option value="">請選擇</option></select>
+            </label>
+            <label>鄉鎮市區 <b class="req">*</b>
+              <select name="district"><option value="">請先選縣市</option></select>
+            </label>
+            <label class="span2">詳細地址 <b class="req">*</b>
+              <div class="addr-row"><span id="gb-zip" class="zip">—</span>
+                <input name="address" autocomplete="street-address" maxlength="150" placeholder="路名、巷弄、號、樓" />
+              </div>
+            </label>
+          </div>
+
+          <div id="ship-ipostbox" class="grid hidden">
+            <label class="span2">i郵箱名稱或編號 <b class="req">*</b>
+              <input name="ipostbox" maxlength="80" placeholder="例：台北北門郵局 i郵箱（可在中華郵政官網查詢 i郵箱位置）" />
+            </label>
+          </div>
+
+          <p id="ship-pickup" class="muted hidden">面交時間地點主揪會另外通知。</p>
+        </div>
+
+        <h2 class="step"><span>4</span>付款與備註</h2>
+        <div class="card grid">
+          <label>匯款帳號末五碼（已匯款可先填）
+            <input name="last5" inputmode="numeric" maxlength="5" placeholder="12345" />
+          </label>
+          <label class="span2">備註
+            <textarea name="note" rows="2" maxlength="300" placeholder="有其他需求可以寫在這"></textarea>
+          </label>
+          <div id="gb-payinfo" class="payinfo span2"></div>
+          <div id="gb-notice" class="notice span2"></div>
+        </div>
+
+        <div class="card total">
+          <div><span>商品小計</span><b id="t-sub">NT$ 0</b></div>
+          <div><span>運費</span><b id="t-ship">NT$ 0</b></div>
+          <div class="grand"><span>合計</span><b id="t-total">NT$ 0</b></div>
+          <p id="gb-err" class="err" role="alert"></p>
+          <button id="gb-submit" class="btn primary big" type="submit">送出訂單</button>
+        </div>
+      </form>
+
+      <div id="gb-done" class="card done hidden"></div>
+    </section>
+
+    <!-- 查詢 -->
+    <section id="tab-lookup" class="hidden">
+      <div class="card">
+        <div id="gb-mine"></div>
+        <form id="gb-lookup" class="grid">
+          <label>訂單編號<input name="no" maxlength="12" placeholder="例：12181234" /></label>
+          <label>下單時填的手機<input name="phone" type="tel" inputmode="tel" maxlength="20" /></label>
+          <button class="btn primary span2" type="submit">查詢</button>
+        </form>
+      </div>
+      <div id="gb-result"></div>
+    </section>
+
+    <footer class="gb-foot muted">有問題請私訊主揪 ・ <a href="order-admin.html">主揪後台</a></footer>
+  </main>
+
+  <script type="module" src="js/gb-order.js"></script>
+</body>
+</html>

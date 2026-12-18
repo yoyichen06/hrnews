@@ -123,6 +123,29 @@
 > anon public key 放在前端是安全的（受 Row Level Security 保護，每個帳號只讀寫自己的資料）。
 > 若在 Supabase 開了「Confirm email」，註冊後要先去收信驗證再登入。
 
+## 戰隊衣服團購（代購）頁
+
+跟貼文產生器放在同一個網站、用同一個 Supabase 專案。
+
+- **下單頁** `/order`（`order.html`）：買家選商品／尺寸／客製背號 → 填收件資料（縣市、區下拉自動帶郵遞區號）→ 選寄送方式（郵局宅配／i郵箱／面交）→ 送出拿到訂單編號。之後可用「訂單編號＋手機」查進度、回報匯款末五碼、看郵件號碼。
+- **主揪後台** `/order-admin`（`order-admin.html`）：
+  - **訂單**：搜尋、篩選、改狀態（待付款／已付款／已寄出／取消）、批次改狀態、填郵件號碼（填了自動變「已寄出」）、內部備註、匯出全部訂單 Excel。
+  - **叫貨統計**：每個商品 × 尺寸要叫幾件，加上客製印字清單，可下載 Excel 給廠商。
+  - **郵局寄件匯出**：上傳一次中華郵政「網路交寄 → 多筆寄件」下載的 Excel 範本，系統會自動對應欄位，之後一鍵產生可以直接上傳回郵局的檔案；沒有範本也能下載通用格式。
+  - **團購設定**：開關下單、截止時間、介紹、匯款資訊、商品（價格、尺寸加價如 `2XL+50`、客製欄位與加價、圖片、尺寸表、已售完）、寄送方式與運費、滿額免運。
+
+### 第一次設定（一次就好）
+
+1. Supabase → **SQL Editor** → 貼上 [`supabase/groupbuy.sql`](supabase/groupbuy.sql) 整份 → Run。
+2. 檔案最後一行 `insert into gb_admins ...` 的 email 改成**你登入用的 email**，再執行那一行。
+3. 打開 `/order-admin` 登入 → 「團購設定」改好商品 → 勾「開放下單」→ 儲存。
+4. 按「複製下單連結」貼到社群就可以開團了。
+
+> 安全性：買家只能透過資料庫函式「下單」與「用編號＋手機查自己的單」，看不到別人的資料；
+> 金額、運費一律由伺服器依設定重算，買家改網頁也改不了價錢。只有 `gb_admins` 裡的帳號看得到全部訂單。
+
+---
+
 ## 部署到 Netlify
 
 這是純靜態站，沒有建置步驟：
@@ -148,6 +171,12 @@ js/app.js          主控制器：模板一覽、填寫表單、微調面板、�
 js/editor.js       Canvas 編輯引擎：繪製、拖曳、以中心縮放、匯出 PNG、縮圖
 js/builtins.js     模板結構定義 + 4 個內建模板
 js/store.js        localStorage 儲存、分類、匯入/匯出
+order.html         團購下單頁（js/gb-order.js）
+order-admin.html   團購後台（js/gb-admin.js）
+js/gb-common.js    團購共用（Supabase 連線、預設設定）
+js/tw-zip.js       臺灣郵遞區號資料（twzipcode-data, MIT）
+css/gb.css         團購頁樣式
+supabase/groupbuy.sql  團購資料表與權限（在 Supabase SQL Editor 執行）
 js/fonts.js        字型註冊與載入
 js/util.js         共用小工具（讀圖、下載、快取…）
 netlify.toml       Netlify 部署設定

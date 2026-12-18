@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <title>團購後台</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/gb.css" />
+</head>
+<body>
+  <div class="wrap wide">
+    <div class="adm-top">
+      <h1>團購後台</h1>
+      <div class="toolbar" style="margin:0">
+        <a class="btn sm" href="order.html" target="_blank">開啟下單頁 ↗</a>
+        <button class="btn sm" id="copy-link" type="button">複製下單連結</button>
+        <span id="who" class="muted small"></span>
+        <button class="btn sm hidden" id="logout" type="button">登出</button>
+      </div>
+    </div>
+
+    <!-- 登入 -->
+    <section id="login" class="card hidden" style="max-width:420px">
+      <h3>主揪登入</h3>
+      <p class="muted small">用跟 HR NEWS 同一組帳號登入即可。</p>
+      <form id="login-form" class="grid" style="grid-template-columns:1fr">
+        <label>Email<input name="email" type="email" autocomplete="email" required /></label>
+        <label>密碼<input name="pw" type="password" autocomplete="current-password" required /></label>
+        <button class="btn primary" type="submit">登入</button>
+        <button class="btn" type="button" id="gh-login">用 GitHub 登入</button>
+        <p id="login-err" class="err small"></p>
+      </form>
+    </section>
+
+    <section id="noadmin" class="card hidden"></section>
+
+    <div id="app" class="hidden">
+      <nav class="gb-tabs">
+        <button class="on" data-tab="orders">訂單</button>
+        <button data-tab="tally">叫貨統計</button>
+        <button data-tab="post">郵局寄件匯出</button>
+        <button data-tab="settings">團購設定</button>
+      </nav>
+
+      <!-- 訂單 -->
+      <section id="tab-orders">
+        <div id="stats" class="stats"></div>
+        <div class="toolbar">
+          <input id="q" class="grow" placeholder="搜尋 姓名 / 電話 / 編號 / 末五碼 / 暱稱" />
+          <select id="f-status"><option value="">全部狀態</option></select>
+          <select id="f-ship"><option value="">全部寄送方式</option></select>
+          <button class="btn sm" id="reload" type="button">重新整理</button>
+          <button class="btn sm" id="export-all" type="button">匯出全部訂單 Excel</button>
+        </div>
+        <div class="toolbar">
+          <span class="muted small">勾選的訂單：</span>
+          <select id="bulk-status"><option value="">改成…</option></select>
+          <button class="btn sm" id="bulk-apply" type="button">套用</button>
+          <span id="sel-count" class="muted small"></span>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr>
+              <th><input type="checkbox" id="sel-all" aria-label="全選" /></th>
+              <th>編號 / 時間</th><th>收件人</th><th>商品</th><th>金額 / 末五碼</th><th>寄送</th><th>狀態 / 郵件號碼 / 備註</th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="muted hidden">目前沒有訂單。</p>
+      </section>
+
+      <!-- 叫貨統計 -->
+      <section id="tab-tally" class="hidden">
+        <div class="toolbar">
+          <label class="inline small"><input type="checkbox" id="tally-unpaid" /> 包含「待付款」訂單</label>
+          <button class="btn sm" id="tally-csv" type="button">下載叫貨統計 Excel</button>
+        </div>
+        <div id="tally"></div>
+      </section>
+
+      <!-- 郵局匯出 -->
+      <section id="tab-post" class="hidden">
+        <div class="help">
+          <b>怎麼把訂單交給郵局：</b>
+          <ol>
+            <li>到中華郵政「網路交寄」登入會員 →「多筆寄件」→ 選國內包裹 →「下載範本」(Excel)。</li>
+            <li>把那個範本檔在下面「② 郵局範本」上傳一次（之後會記住），確認每個欄位對應正確。</li>
+            <li>按「下載郵局寄件檔」，再把這個檔案上傳回郵局網站的多筆寄件，確認後就會產生郵件號碼與託運單。</li>
+            <li>拿到郵件號碼後，回「訂單」分頁填進去（填號碼會自動標成「已寄出」），買家就查得到。</li>
+          </ol>
+          <p class="small muted" style="margin:8px 0 0">還沒有範本也可以先用「通用格式」下載，自己複製貼上到郵局範本。</p>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <h3>① 要寄哪些訂單</h3>
+          <div class="toolbar">
+            <select id="p-status">
+              <option value="已付款">已付款（還沒寄出）</option>
+              <option value="待付款,已付款">待付款＋已付款</option>
+              <option value="已寄出">已寄出（補印用）</option>
+            </select>
+            <label class="inline small"><input type="checkbox" id="p-addr" checked /> 郵局宅配</label>
+            <label class="inline small"><input type="checkbox" id="p-ibox" checked /> i郵箱</label>
+            <span id="p-count" class="muted small"></span>
+          </div>
+          <div class="grid">
+            <label>寄件人姓名<input id="s-name" /></label>
+            <label>寄件人電話<input id="s-phone" /></label>
+            <label>寄件人郵遞區號<input id="s-zip" maxlength="6" /></label>
+            <label>寄件人地址<input id="s-addr" /></label>
+            <label>內裝物品（預設文字）<input id="s-content" placeholder="衣服" /></label>
+            <label>預設重量（公克，選填）<input id="s-weight" inputmode="numeric" placeholder="例：500" /></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>② 郵局範本（選用）</h3>
+          <div class="toolbar">
+            <input type="file" id="tpl-file" accept=".xlsx,.xls,.csv" />
+            <button class="btn sm" id="tpl-clear" type="button">清除範本</button>
+            <span id="tpl-info" class="muted small"></span>
+          </div>
+          <div id="tpl-map"></div>
+        </div>
+
+        <div class="card toolbar">
+          <button class="btn primary" id="dl-post" type="button">下載郵局寄件檔（依範本）</button>
+          <button class="btn" id="dl-generic" type="button">下載通用格式 Excel</button>
+        </div>
+      </section>
+
+      <!-- 設定 -->
+      <section id="tab-settings" class="hidden">
+        <form id="cfg-form">
+          <div class="card grid">
+            <label class="inline span2"><input type="checkbox" name="open" /> <b>開放下單</b>（關閉後買家只能查詢）</label>
+            <label>團購標題<input name="title" maxlength="60" /></label>
+            <label>下單截止時間（選填）<input name="deadline" type="datetime-local" /></label>
+            <label class="span2">介紹文字<textarea name="intro" rows="3"></textarea></label>
+            <label>匯款資訊<textarea name="paymentInfo" rows="4"></textarea></label>
+            <label>注意事項<textarea name="notice" rows="4"></textarea></label>
+            <label>商品滿多少免運（0 = 不設定）<input name="freeShipOver" type="number" min="0" /></label>
+          </div>
+
+          <h2 class="step"><span>★</span>商品</h2>
+          <p class="muted small">尺寸用逗號分隔，加價寫成「2XL+50」。「客製欄位」例如：背號/背名，留空就是不開放客製。</p>
+          <div id="prod-list"></div>
+          <button class="btn" type="button" id="add-prod">＋ 新增商品</button>
+
+          <h2 class="step"><span>★</span>寄送方式</h2>
+          <div id="ship-list"></div>
+          <button class="btn" type="button" id="add-ship">＋ 新增寄送方式</button>
+
+          <div class="card" style="margin-top:16px">
+            <button class="btn primary big" type="submit">儲存設定</button>
+            <p id="cfg-msg" class="small muted"></p>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <script type="module" src="js/gb-admin.js"></script>
+</body>
+</html>
