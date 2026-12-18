@@ -42,7 +42,13 @@ export async function copyText(text, label = '') {
 // 把 Supabase / Postgres 的錯誤轉成看得懂的中文
 export function errMsg(e) {
   const m = (e && (e.message || e.error_description || e.msg)) || String(e);
-  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '網路好像斷了，請確認連線後再試一次';
+  if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(m)) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return '網路好像斷了，請確認連線後再試一次';
+    // 有網路卻連不到：多半是 Supabase 專案被暫停或網址設錯
+    if (typeof document !== 'undefined' && document.body?.classList.contains('admin'))
+      return '連不到 Supabase 資料庫。請到 supabase.com 確認專案還在、沒有被暫停（Paused 的話按 Restore），網址和金鑰在 js/sync.js';
+    return '團購系統暫時連不上，請稍後再試，或私訊主揪';
+  }
   if (/gb_|schema cache/.test(m) && /does not exist|not find|schema cache/i.test(m)) return '後台還沒設定好（請主揪先執行 supabase/groupbuy.sql）';
   return m;
 }
