@@ -3,124 +3,202 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>戰隊衣服團購</title>
-  <meta name="description" content="戰隊衣服團購下單 / 查詢訂單" />
+  <meta name="theme-color" content="#151311" />
+  <title>H&R 團購</title>
+  <meta name="description" content="H&R 戰隊隊服團購：選尺寸、填寄送資料、匯款回報、查訂單進度" />
+  <meta property="og:title" content="H&R 戰隊隊服團購" />
+  <meta property="og:description" content="選尺寸 → 填資料 → 匯款回報，隨時查訂單進度" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/gb.css" />
 </head>
-<body>
-  <header class="gb-hero">
-    <div class="wrap">
-      <p class="gb-kicker">GROUP BUY</p>
-      <h1 id="gb-title">戰隊衣服團購</h1>
-      <p id="gb-intro" class="gb-intro"></p>
-      <p id="gb-state" class="gb-state"></p>
+<body class="buyer">
+  <a class="skip" href="#main">跳到主要內容</a>
+
+  <header class="hero">
+    <i class="corner tl"></i><i class="corner tr"></i>
+    <div class="wrap hero-in">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="pill">GROUP BUY</span>
+      <h1 id="gb-title">H&R 團購</h1>
+      <p id="gb-intro" class="intro"></p>
+      <div class="hero-meta">
+        <span id="gb-deadline" class="chip-meta hidden"></span>
+        <span id="gb-stats" class="chip-meta hidden"></span>
+      </div>
     </div>
   </header>
 
-  <main class="wrap">
-    <nav class="gb-tabs" role="tablist">
-      <button class="on" data-tab="order" role="tab">我要下單</button>
-      <button data-tab="lookup" role="tab">查詢訂單 / 回報匯款</button>
-    </nav>
+  <nav class="tabs" aria-label="頁面">
+    <div class="wrap tabs-in">
+      <button type="button" class="tab on" data-tab="shop">選購</button>
+      <button type="button" class="tab" data-tab="track">我的訂單 <b id="mine-count" class="count hidden"></b></button>
+    </div>
+  </nav>
 
-    <!-- 下單 -->
-    <section id="tab-order">
-      <div id="gb-loading" class="card muted">載入中…</div>
-      <div id="gb-closed" class="card hidden"></div>
+  <main id="main" class="wrap">
+    <!-- ================= 選購 ================= -->
+    <section id="view-shop">
+      <div id="shop-loading" class="card skeleton" aria-busy="true">
+        <div class="sk sk-img"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div>
+      </div>
+      <div id="shop-closed" class="card center hidden"></div>
 
       <form id="gb-form" class="hidden" novalidate>
-        <h2 class="step"><span>1</span>選商品</h2>
-        <div id="gb-products" class="products"></div>
+        <ol class="steps" aria-label="下單步驟">
+          <li class="on"><b>1</b>選商品</li>
+          <li><b>2</b>填寄送資料</li>
+          <li><b>3</b>確認送出</li>
+          <li><b>4</b>匯款回報</li>
+        </ol>
 
-        <div class="card cart">
-          <h3>購物清單</h3>
-          <ul id="gb-cart" class="cart-list"></ul>
-          <p id="gb-cart-empty" class="muted">還沒選任何商品，請在上面按「加入」。</p>
+        <h2 class="sec-title"><span class="no">01</span>選商品 <small>點圖片可以放大看細節</small></h2>
+        <div id="products" class="products"></div>
+
+        <div id="cart-box" class="card cart">
+          <div class="cart-head">
+            <h3>我的購物清單</h3>
+            <button type="button" id="cart-clear" class="link hidden">全部清空</button>
+          </div>
+          <ul id="cart" class="cart-list"></ul>
+          <p id="cart-empty" class="empty">還沒選任何商品～選好尺寸按「加入清單」就會出現在這裡。</p>
         </div>
 
-        <h2 class="step"><span>2</span>收件資料</h2>
-        <div class="card grid">
-          <label>收件人姓名 <b class="req">*</b>
-            <input name="rname" autocomplete="name" maxlength="40" required placeholder="請填真實姓名（寄件用）" />
-          </label>
-          <label>手機 <b class="req">*</b>
-            <input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="09xxxxxxxx" />
-          </label>
-          <label>社群暱稱 / LINE / IG
-            <input name="social" maxlength="80" placeholder="方便主揪聯絡你" />
-          </label>
-          <label>Email（選填）
-            <input name="email" type="email" autocomplete="email" maxlength="120" />
-          </label>
-        </div>
-
-        <h2 class="step"><span>3</span>寄送方式</h2>
+        <h2 class="sec-title"><span class="no">02</span>寄送資料</h2>
         <div class="card">
-          <div id="gb-ship" class="ship-list"></div>
+          <div class="grid">
+            <div class="field">
+              <label for="f-name">收件人姓名 <b class="req">必填</b></label>
+              <input id="f-name" name="rname" autocomplete="name" maxlength="40" placeholder="請填真實姓名，寄件要用" />
+              <p class="hint err-msg"></p>
+            </div>
+            <div class="field">
+              <label for="f-phone">手機 <b class="req">必填</b></label>
+              <input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="12" placeholder="0912345678" />
+              <p class="hint">查訂單、取件通知都會用到</p>
+            </div>
+            <div class="field">
+              <label for="f-social">社群暱稱 / IG / LINE <span class="opt">選填</span></label>
+              <input id="f-social" name="social" maxlength="80" placeholder="方便主揪找到你" />
+            </div>
+            <div class="field">
+              <label for="f-email">Email <span class="opt">選填</span></label>
+              <input id="f-email" name="email" type="email" autocomplete="email" maxlength="120" />
+            </div>
+          </div>
+
+          <p class="label">寄送方式 <b class="req">必填</b></p>
+          <div id="ship" class="ship-list" role="radiogroup" aria-label="寄送方式"></div>
 
           <div id="ship-address" class="grid hidden">
-            <label>縣市 <b class="req">*</b>
-              <select name="city"><option value="">請選擇</option></select>
-            </label>
-            <label>鄉鎮市區 <b class="req">*</b>
-              <select name="district"><option value="">請先選縣市</option></select>
-            </label>
-            <label class="span2">詳細地址 <b class="req">*</b>
-              <div class="addr-row"><span id="gb-zip" class="zip">—</span>
-                <input name="address" autocomplete="street-address" maxlength="150" placeholder="路名、巷弄、號、樓" />
+            <div class="field">
+              <label for="f-city">縣市 <b class="req">必填</b></label>
+              <select id="f-city" name="city"><option value="">請選擇</option></select>
+            </div>
+            <div class="field">
+              <label for="f-district">鄉鎮市區 <b class="req">必填</b></label>
+              <select id="f-district" name="district"><option value="">先選縣市</option></select>
+            </div>
+            <div class="field span2">
+              <label for="f-address">詳細地址 <b class="req">必填</b></label>
+              <div class="addr-row"><span id="zip" class="zip" title="郵遞區號">---</span>
+                <input id="f-address" name="address" autocomplete="street-address" maxlength="150" placeholder="路名、巷弄、號、樓" />
               </div>
-            </label>
+            </div>
           </div>
 
-          <div id="ship-ipostbox" class="grid hidden">
-            <label class="span2">i郵箱名稱或編號 <b class="req">*</b>
-              <input name="ipostbox" maxlength="80" placeholder="例：台北北門郵局 i郵箱（可在中華郵政官網查詢 i郵箱位置）" />
-            </label>
+          <div id="ship-ipostbox" class="hidden">
+            <div class="field">
+              <label for="f-ibox">i郵箱名稱或編號 <b class="req">必填</b></label>
+              <input id="f-ibox" name="ipostbox" maxlength="80" placeholder="例：台北北門郵局 i郵箱" />
+              <p class="hint">不知道附近哪裡有？<a href="" id="ibox-link" target="_blank" rel="noopener">查 i郵箱據點 ↗</a>　到貨會傳簡訊到你的手機</p>
+            </div>
           </div>
+          <p id="ship-pickup" class="hint hidden">面交時間地點主揪會再通知你 👋</p>
 
-          <p id="ship-pickup" class="muted hidden">面交時間地點主揪會另外通知。</p>
+          <div class="field">
+            <label for="f-note">備註 <span class="opt">選填</span></label>
+            <textarea id="f-note" name="note" rows="2" maxlength="300" placeholder="想跟主揪說的話"></textarea>
+          </div>
+          <label class="check"><input type="checkbox" id="f-remember" checked /> 記住我的寄送資料（只存在這支手機）</label>
         </div>
 
-        <h2 class="step"><span>4</span>付款與備註</h2>
-        <div class="card grid">
-          <label>匯款帳號末五碼（已匯款可先填）
-            <input name="last5" inputmode="numeric" maxlength="5" placeholder="12345" />
-          </label>
-          <label class="span2">備註
-            <textarea name="note" rows="2" maxlength="300" placeholder="有其他需求可以寫在這"></textarea>
-          </label>
-          <div id="gb-payinfo" class="payinfo span2"></div>
-          <div id="gb-notice" class="notice span2"></div>
-        </div>
-
-        <div class="card total">
-          <div><span>商品小計</span><b id="t-sub">NT$ 0</b></div>
-          <div><span>運費</span><b id="t-ship">NT$ 0</b></div>
-          <div class="grand"><span>合計</span><b id="t-total">NT$ 0</b></div>
-          <p id="gb-err" class="err" role="alert"></p>
-          <button id="gb-submit" class="btn primary big" type="submit">送出訂單</button>
-        </div>
+        <div id="notice" class="card notice hidden"></div>
+        <div class="spacer-bar"></div>
       </form>
 
-      <div id="gb-done" class="card done hidden"></div>
+      <!-- 下單完成 -->
+      <div id="done" class="hidden"></div>
     </section>
 
-    <!-- 查詢 -->
-    <section id="tab-lookup" class="hidden">
-      <div class="card">
-        <div id="gb-mine"></div>
-        <form id="gb-lookup" class="grid">
-          <label>訂單編號<input name="no" maxlength="12" placeholder="例：12181234" /></label>
-          <label>下單時填的手機<input name="phone" type="tel" inputmode="tel" maxlength="20" /></label>
-          <button class="btn primary span2" type="submit">查詢</button>
-        </form>
+    <!-- ================= 我的訂單 ================= -->
+    <section id="view-track" class="hidden">
+      <div id="track-detail"></div>
+      <div id="track-home">
+        <div id="mine-list"></div>
+        <div class="card">
+          <h3>用訂單編號查詢</h3>
+          <p class="hint">在別的裝置下的單，用「訂單編號＋下單手機」就查得到。</p>
+          <form id="lookup" class="grid">
+            <div class="field"><label for="l-no">訂單編號</label><input id="l-no" name="no" inputmode="numeric" maxlength="12" placeholder="例：12181234" /></div>
+            <div class="field"><label for="l-phone">下單手機</label><input id="l-phone" name="phone" type="tel" inputmode="numeric" maxlength="12" placeholder="0912345678" /></div>
+            <button class="btn primary span2" type="submit">查詢</button>
+          </form>
+          <p id="lookup-msg" class="err-msg" role="alert"></p>
+        </div>
       </div>
-      <div id="gb-result"></div>
     </section>
-
-    <footer class="gb-foot muted">有問題請私訊主揪 ・ <a href="order-admin.html">主揪後台</a></footer>
   </main>
+
+  <!-- 底部結帳列 -->
+  <div id="bar" class="bar hidden" aria-live="polite">
+    <div class="bar-in wrap">
+      <div class="bar-sum"><span id="bar-count">0 件</span><b id="bar-total">NT$ 0</b><small id="bar-ship"></small></div>
+      <button type="button" id="bar-btn" class="btn primary">確認訂單</button>
+    </div>
+  </div>
+
+  <!-- 確認視窗 -->
+  <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-bg" data-close></div>
+    <div class="sheet-card">
+      <div class="sheet-head"><h3 id="sheet-title">確認一下訂單 👀</h3><button type="button" class="x" data-close aria-label="關閉">✕</button></div>
+      <div id="sheet-body" class="sheet-body"></div>
+      <div class="sheet-foot">
+        <label class="check strong"><input type="checkbox" id="confirm-ok" /> 我確認尺寸、數量、印字都正確</label>
+        <p id="submit-err" class="err-msg" role="alert"></p>
+        <div class="row">
+          <button type="button" class="btn" data-close>回去修改</button>
+          <button type="button" id="submit" class="btn primary grow" disabled>送出訂單</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 看大圖 -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="商品圖片">
+    <button type="button" class="lb-x" data-lb="close" aria-label="關閉">✕</button>
+    <button type="button" class="lb-nav prev" data-lb="prev" aria-label="上一張">‹</button>
+    <figure><img id="lb-img" alt="" /><figcaption id="lb-cap"></figcaption></figure>
+    <button type="button" class="lb-nav next" data-lb="next" aria-label="下一張">›</button>
+  </div>
+
+  <!-- 尺寸表 -->
+  <div id="sizechart" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sc-title">
+    <div class="sheet-bg" data-close></div>
+    <div class="sheet-card">
+      <div class="sheet-head"><h3 id="sc-title">尺寸表</h3><button type="button" class="x" data-close aria-label="關閉">✕</button></div>
+      <div id="sc-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <span class="wordmark" aria-label="H&amp;R"></span>
+    <p id="foot-contact"></p>
+    <p class="muted small"><a href="order-admin.html">主揪後台</a></p>
+  </footer>
 
   <script type="module" src="js/gb-order.js"></script>
 </body>
