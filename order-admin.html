@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#141210" />
+  <title>H&R 團購後台</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" />
+  <link rel="stylesheet" href="css/gb.css" />
+</head>
+<body class="admin">
+  <div class="wrap wide">
+    <header class="adm-top">
+      <div class="adm-brand"><span class="logo" aria-hidden="true"></span><h1>團購後台</h1></div>
+      <div class="row">
+        <a class="btn sm" href="order.html" target="_blank" rel="noopener">開啟下單頁 ↗</a>
+        <button class="btn sm" id="copy-link" type="button">複製下單連結</button>
+        <span id="who" class="muted small"></span>
+        <button class="btn sm hidden" id="logout" type="button">登出</button>
+      </div>
+    </header>
+
+    <!-- 登入 -->
+    <section id="login" class="card hidden" style="max-width:420px;margin:30px auto">
+      <h3>主揪登入</h3>
+      <p class="hint">用跟 HR NEWS 同一組帳號登入即可。</p>
+      <form id="login-form">
+        <div class="field" style="margin-top:14px"><label for="lg-email">Email</label><input id="lg-email" name="email" type="email" autocomplete="email" required /></div>
+        <div class="field" style="margin-top:14px"><label for="lg-pw">密碼</label><input id="lg-pw" name="pw" type="password" autocomplete="current-password" required /></div>
+        <div class="row stack">
+          <button class="btn primary" type="submit">登入</button>
+          <button class="btn" type="button" id="gh-login">用 GitHub 登入</button>
+        </div>
+        <p id="login-err" class="err-msg" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="noadmin" class="card hidden"></section>
+
+    <div id="app" class="hidden">
+      <nav class="adm-tabs" aria-label="後台分頁">
+        <button type="button" class="tab on" data-tab="orders">訂單 <b id="todo-count" class="count hidden"></b></button>
+        <button type="button" class="tab" data-tab="tally">叫貨統計</button>
+        <button type="button" class="tab" data-tab="post">郵局寄件</button>
+        <button type="button" class="tab" data-tab="settings">團購設定</button>
+      </nav>
+
+      <!-- 訂單 -->
+      <section id="tab-orders">
+        <div id="setup-warn"></div>
+        <div id="stats" class="stats"></div>
+        <div id="filters" class="filters" role="tablist" aria-label="訂單篩選"></div>
+        <div class="toolbar tools">
+          <input id="q" class="grow" type="search" placeholder="🔍 搜尋 姓名 / 電話 / 編號 / 末五碼 / 暱稱 / 郵件號碼" />
+          <select id="f-ship" aria-label="寄送方式"><option value="">全部寄送方式</option></select>
+          <button class="btn sm" id="reload" type="button">↻ 重新整理</button>
+          <button class="btn sm" id="paste-trk" type="button">📋 批次貼郵件號碼</button>
+          <button class="btn sm" id="export-all" type="button">匯出 Excel</button>
+        </div>
+        <div class="toolbar">
+          <label class="inline small"><input type="checkbox" id="sel-all" /> 全選這頁</label>
+          <span id="sel-count" class="muted small"></span>
+          <button class="btn sm ok" id="bulk-paid" type="button" disabled>✓ 勾選的全部確認收款</button>
+          <select id="bulk-status" aria-label="批次改狀態"><option value="">批次改成…</option></select>
+          <button class="btn sm" id="bulk-apply" type="button" disabled>套用</button>
+        </div>
+        <div id="olist" class="olist"></div>
+        <p id="empty" class="card center muted hidden">這個分類目前沒有訂單。</p>
+      </section>
+
+      <!-- 叫貨統計 -->
+      <section id="tab-tally" class="hidden">
+        <div class="toolbar">
+          <label class="inline small"><input type="checkbox" id="tally-unpaid" /> 包含「待付款」訂單（預估用）</label>
+          <button class="btn sm" id="tally-csv" type="button">下載叫貨統計 Excel</button>
+        </div>
+        <div id="tally"></div>
+      </section>
+
+      <!-- 郵局匯出 -->
+      <section id="tab-post" class="hidden">
+        <div class="help">
+          <b>怎麼把訂單交給郵局：</b>
+          <ol>
+            <li>到 <a href="https://ezpost.post.gov.tw/" target="_blank" rel="noopener">EZPost 郵寄便</a> 登入會員 →「多筆寄件」→「國內包裹」→「下載範本」(Excel)。範本要登入才拿得到，下載一次就好。</li>
+            <li>把那個範本檔在下面「② 郵局範本」上傳一次（之後會記住）。系統會自動選「託運清單(整段地址)」分頁並對好欄位，請確認紅字必填欄位都有對到。</li>
+            <li>按「下載郵局寄件檔」，再到 EZPost「多筆寄件 → 國內包裹 → 選擇檔案 → 檔案上傳」。郵局一個檔案最多 100 筆，超過會自動拆成多個檔案。</li>
+            <li>上傳後到「寄件狀態查詢 → 寄件草稿」，用「多筆寄件/刪除」一次勾選全部，按「X 筆託運單確認寄件」才會拿到全部郵件號碼（只按單筆的「確認寄件」只會領到 1 個號碼）。</li>
+            <li>拿到郵件號碼後，回「訂單」分頁按「📋 批次貼郵件號碼」一次貼上（或逐筆填），訂單會自動變成「已寄出」，買家就查得到。</li>
+          </ol>
+          <p class="hint">還沒有範本也可以先用「通用格式」下載，自己複製貼上到郵局範本。</p>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <h3>① 要寄哪些訂單</h3>
+          <div class="toolbar">
+            <select id="p-status" aria-label="訂單狀態">
+              <option value="已付款">已付款（還沒寄出）</option>
+              <option value="待付款,已付款">待付款＋已付款</option>
+              <option value="已寄出">已寄出（補印用）</option>
+            </select>
+            <label class="inline small"><input type="checkbox" id="p-addr" checked /> 郵局宅配</label>
+            <label class="inline small"><input type="checkbox" id="p-ibox" checked /> i郵箱</label>
+            <span id="p-count" class="muted small"></span>
+          </div>
+          <div class="set-grid">
+            <label>寄件人姓名<input id="s-name" /></label>
+            <label>寄件人電話<input id="s-phone" inputmode="tel" /></label>
+            <label>寄件人郵遞區號<input id="s-zip" maxlength="6" inputmode="numeric" /></label>
+            <label>寄件人地址<input id="s-addr" /></label>
+            <label>內裝物品（預設文字）<input id="s-content" placeholder="衣服" /></label>
+            <label>預設重量（公克，選填）<input id="s-weight" inputmode="numeric" placeholder="例：500" /></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>② 郵局範本（選用）</h3>
+          <div class="toolbar">
+            <input type="file" id="tpl-file" accept=".xlsx,.xls,.csv" style="width:auto" />
+            <button class="btn sm" id="tpl-clear" type="button">清除範本</button>
+            <span id="tpl-info" class="muted small"></span>
+          </div>
+          <div id="tpl-map"></div>
+        </div>
+
+        <div class="card row">
+          <button class="btn primary" id="dl-post" type="button">下載郵局寄件檔（依範本）</button>
+          <button class="btn" id="dl-generic" type="button">下載通用格式 Excel</button>
+        </div>
+      </section>
+
+      <!-- 設定 -->
+      <section id="tab-settings" class="hidden">
+        <form id="cfg-form" novalidate>
+          <h2 class="sec-title" style="margin-top:0"><span class="no">01</span>基本設定</h2>
+          <div class="card">
+            <label class="check" style="margin:0 0 14px"><input type="checkbox" name="open" /> <b>開放下單</b>（關閉後買家只能查詢訂單）</label>
+            <div class="set-grid">
+              <label>團購標題<input name="title" maxlength="60" /></label>
+              <label>下單截止時間（選填）<input name="deadline" type="datetime-local" /></label>
+              <label class="span2">介紹文字<textarea name="intro" rows="3"></textarea></label>
+              <label>商品滿多少免運（0 = 不設定）<input name="freeShipOver" type="number" min="0" inputmode="numeric" /></label>
+              <label>下單後幾天內要匯款<input name="payDays" type="number" min="0" max="60" inputmode="numeric" /></label>
+            </div>
+          </div>
+
+          <h2 class="sec-title"><span class="no">02</span>收款帳戶 <small>買家下單後會看到，每一欄都有「複製」鍵</small></h2>
+          <div class="card">
+            <div class="set-grid">
+              <label>銀行名稱<input name="bankName" placeholder="中華郵政" /></label>
+              <label>銀行代碼<input name="bankCode" inputmode="numeric" maxlength="3" placeholder="700" /></label>
+              <label>帳號<input name="bankAccount" inputmode="numeric" placeholder="不用加 -" /></label>
+              <label>戶名（選填）<input name="bankHolder" /></label>
+              <label class="span2">匯款補充說明<textarea name="paymentInfo" rows="2"></textarea></label>
+            </div>
+          </div>
+
+          <h2 class="sec-title"><span class="no">03</span>聯絡與注意事項</h2>
+          <div class="card">
+            <div class="set-grid">
+              <label>聯絡按鈕文字<input name="contactLabel" placeholder="IG 私訊主揪" /></label>
+              <label>聯絡連結（IG / LINE 社群網址）<input name="contactUrl" type="url" placeholder="https://instagram.com/…" /></label>
+              <label class="span2">注意事項<textarea name="notice" rows="4"></textarea></label>
+            </div>
+          </div>
+
+          <h2 class="sec-title"><span class="no">04</span>商品 <small>第一張圖是封面，可以放正面、背面、細節照</small></h2>
+          <p class="hint">尺寸用逗號分隔，加價寫成「2XL+50」。「客製欄位」例如：背號/背名，留空就是不開放客製。</p>
+          <div id="prod-list"></div>
+          <button class="btn" type="button" id="add-prod">＋ 新增商品</button>
+
+          <h2 class="sec-title"><span class="no">05</span>寄送方式</h2>
+          <div id="ship-list"></div>
+          <button class="btn" type="button" id="add-ship">＋ 新增寄送方式</button>
+
+          <div class="card" style="margin-top:16px;position:sticky;bottom:10px;z-index:5">
+            <div class="row" style="align-items:center">
+              <button class="btn primary big" type="submit">儲存設定</button>
+              <p id="cfg-msg" class="hint grow" style="margin:0"></p>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <!-- 通用對話框（通知文字 / 批次貼郵件號碼） -->
+  <div id="dlg" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <div class="sheet-bg" data-close></div>
+    <div class="sheet-card">
+      <div class="sheet-head"><h3 id="dlg-title"></h3><button type="button" class="x" data-close aria-label="關閉">✕</button></div>
+      <div id="dlg-body" class="sheet-body"></div>
+      <div id="dlg-foot" class="sheet-foot"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/gb-admin.js"></script>
+</body>
+</html>

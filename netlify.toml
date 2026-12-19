@@ -3,6 +3,16 @@
   publish = "."
   command = ""
 
+# 團購頁短網址（要放在「回到首頁」規則前面）
+[[redirects]]
+  from = "/order"
+  to = "/order.html"
+  status = 200
+[[redirects]]
+  from = "/order-admin"
+  to = "/order-admin.html"
+  status = 200
+
 # 單頁應用，未知路徑一律回到首頁
 [[redirects]]
   from = "/*"
